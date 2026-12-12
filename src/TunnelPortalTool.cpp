@@ -25,6 +25,7 @@
 #include "tunnelportal/RouteEdgeFixes.h"
 #include "tunnelportal/SavedTunnelScanner.h"
 #include "tunnelportal/TerrainPinning.h"
+#include "tunnelportal/TrafficSimTunnels.h"
 
 #include "cISC4TrafficSimulator.h"
 
@@ -45,6 +46,7 @@ void TunnelPortalTool::Install()
 	RouteEdgeFixes::InstallHooks();
 	TerrainPinning::InstallHooks();
 	PieceInserter::InstallHooks();
+	TunnelPortal::TrafficSimTunnels::InstallHooks();
 }
 
 void TunnelPortalTool::InstallDiagonalTunnels()

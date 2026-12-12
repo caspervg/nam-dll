@@ -342,6 +342,12 @@ namespace TunnelPortal::Game
 		constexpr uint32_t kFloodSubnetworkGetNetworkInfoCall = 0x00718215;
 		constexpr uint32_t kFloodSubnetworkGetNetworkInfoCallRel = 0xFFFF7916;
 
+		// Inside cSC4TrafficSimulator::DoMessage (0x007241b0): the only call to
+		// DoTunnelChanged, for an inserted or removed tunnel occupant.
+		// Redirected so that the record keeps the costs of all its networks.
+		constexpr uint32_t kTrafficSimDoMessageTunnelChangedCall = 0x00724497;
+		constexpr uint32_t kTrafficSimDoMessageTunnelChangedCallRel = 0xFFFEFC44;
+
 		// Inside cSC4NetworkLotManager::DoMessage (0x0060fc30): the call to
 		// DoNetworkOccupantRemoved for an occupant that left its cell.
 		// Redirected so that a new ramp tile gets its T21 lot after the call.

@@ -3,8 +3,11 @@
 #include "GameAccess.h"
 #include "GameAddresses.h"
 #include "Logger.h"
+#include "Patching.h"
 #include "cISC4TrafficSimulator.h"
 #include "cISC4NetworkOccupant.h"
+#include "cISC4Occupant.h"
+#include "cS3DVector3.h"
 #include "cIGZUnknown.h"
 #include "cRZAutoRefCount.h"
 
@@ -17,6 +20,7 @@ namespace TunnelPortal::TrafficSimTunnels
 	{
 		namespace Game = TunnelPortal::Game;
 		namespace Field = TunnelPortal::Game::Field;
+		namespace Site = TunnelPortal::Game::Site;
 	}
 
 	const Raw::TunnelMap* GetMap(cISC4TrafficSimulator* trafficSimulator)
@@ -116,6 +120,48 @@ namespace TunnelPortal::TrafficSimTunnels
 				}
 			}
 		}
+	}
+
+	namespace
+	{
+		// Replaces the call to DoTunnelChanged for an inserted or removed tunnel
+		// occupant. The game sends that message after the placement, and the
+		// call writes the record again without the costs of the other networks.
+		void __fastcall Hook_DoMessageTunnelChanged(
+			cISC4TrafficSimulator* trafficSimulator,
+			void*,
+			cIGZUnknown* tunnel,
+			bool added)
+		{
+			Game::DoTunnelChanged(trafficSimulator, tunnel, added);
+
+			cRZAutoRefCount<cISC4NetworkOccupant> occupant;
+			cS3DVector3 position;
+			if (!added
+				|| !tunnel
+				|| !tunnel->QueryInterface(GZIID_cISC4NetworkOccupant, occupant.AsPPVoid())
+				|| !occupant
+				|| !occupant->AsOccupant()
+				|| !occupant->AsOccupant()->GetPosition(&position))
+			{
+				return;
+			}
+			Endpoint endpoint;
+			endpoint.x = static_cast<uint32_t>(position.fX / 16.0f);
+			endpoint.z = static_cast<uint32_t>(position.fZ / 16.0f);
+			FixMultiNetworkCosts(trafficSimulator, endpoint, tunnel);
+		}
+	}
+
+	void InstallHooks()
+	{
+		const uint32_t hookRel =
+			reinterpret_cast<uint32_t>(&Hook_DoMessageTunnelChanged)
+				- (Site::kTrafficSimDoMessageTunnelChangedCall + 5);
+		Patching::PatchImmediate32(
+			Site::kTrafficSimDoMessageTunnelChangedCall + 1,
+			Site::kTrafficSimDoMessageTunnelChangedCallRel,
+			hookRel);
 	}
 
 	void NotifyLinkedTunnels(

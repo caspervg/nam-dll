@@ -29,6 +29,10 @@ namespace TunnelPortal::TrafficSimTunnels
 		const Endpoint& endpoint,
 		cIGZUnknown* tunnel);
 
+	// Installs the hook that keeps the multi-network costs when the game
+	// writes a tunnel record again.
+	void InstallHooks();
+
 	// Tells the simulator two tunnel occupants were (re)linked and re-solves
 	// connectivity over their cells.
 	void NotifyLinkedTunnels(
