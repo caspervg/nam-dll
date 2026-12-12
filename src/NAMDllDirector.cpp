@@ -224,7 +224,7 @@ public:
 	NAMDllDirector() : settings()
 	{
 		Logger& logger = Logger::GetInstance();
-		logger.Init(GetDllFolderPath() / PluginLogFileName, LogLevel::Trace);
+		logger.Init(GetDllFolderPath() / PluginLogFileName, LogLevel::Error);
 		logger.WriteLogFileHeader("NAM DLL v" PLUGIN_VERSION_STR);
 		Check4GBPatch::WritePatchStatusToLogFile();
 	}
