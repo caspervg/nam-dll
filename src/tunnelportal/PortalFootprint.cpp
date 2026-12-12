@@ -135,6 +135,22 @@ namespace TunnelPortal::Footprint
 			}
 
 			cSC4NetworkCellInfo* const candidateCell = PieceInserter::GetEndpointCell(tool, candidate);
+			// SPIKE, remove after the multi-network test.
+			logger.WriteLineFormatted(
+				LogLevel::Debug,
+				"TunnelPortalTool: SPIKE %s direction=%u primary=(%u,%u) flags=0x%08X edges=0x%08X candidate=(%u,%u) found=%u flags=0x%08X edges=0x%08X sameStructure=%u.",
+				label,
+				static_cast<uint32_t>(tunnelPieceDirection),
+				endpoint.x,
+				endpoint.z,
+				primaryCell->networkTypeFlags,
+				primaryCell->edgesPerNetwork[static_cast<uint32_t>(endpoint.networkType)],
+				candidate.x,
+				candidate.z,
+				static_cast<uint32_t>(candidateCell != nullptr),
+				candidateCell ? candidateCell->networkTypeFlags : 0,
+				candidateCell ? candidateCell->edgesPerNetwork[static_cast<uint32_t>(endpoint.networkType)] : 0,
+				static_cast<uint32_t>(IsSameNetworkStructure(primaryCell, candidateCell)));
 			if (IsCompatibleCompanionCell(
 				primaryCell,
 				candidateCell,

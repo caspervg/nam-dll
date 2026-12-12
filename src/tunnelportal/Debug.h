@@ -47,6 +47,10 @@ namespace TunnelPortal::Debug
 		uint8_t firstDirection,
 		uint8_t secondDirection);
 
+	// SPIKE, remove after the multi-network test. Network flags of a portal
+	// occupant and the 11 dwords of its traffic simulator tunnel record.
+	void LogPortalRecord(const char* label, const PortalCell& cell);
+
 	// Logs the call chain that led here as return addresses into the game's
 	// code. SC4 omits frame pointers, so this scans the stack upward from
 	// `stackPosition` and keeps values that point just after a call

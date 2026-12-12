@@ -107,6 +107,16 @@ namespace TunnelPortal::Game
 	inline const pfn_DoConnectionsChanged DoConnectionsChanged =
 		reinterpret_cast<pfn_DoConnectionsChanged>(0x0071a860);
 
+	// cSC4TrafficSimulator inverse maximum speed, float[9 travel modes][13
+	// network types]. ReadSimulatorTunableValues (0x00716ae0) fills it, with
+	// FLT_MAX where the traffic simulator exemplar gives speed 0.
+	// DoTunnelChanged (0x007140e0) reads it for the tunnel costs.
+	constexpr size_t kTravelModeCount = 9;
+	constexpr size_t kNetworkTypeCount = 13;
+	using InverseMaximumSpeedTable = float[kTravelModeCount][kNetworkTypeCount];
+	inline const InverseMaximumSpeedTable& InverseMaximumSpeed =
+		*reinterpret_cast<const InverseMaximumSpeedTable*>(0x00b4b110);
+
 	// cSC4TrafficSimulator::GetNetworkInfo
 	// Also the call FloodSubnetwork makes in its tunnel branch, which we wrap.
 	using pfn_TrafficSimGetNetworkInfo = void* (__thiscall*)(

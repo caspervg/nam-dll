@@ -1,6 +1,8 @@
 #include "Debug.h"
 
+#include "GameAccess.h"
 #include "GameAddresses.h"
+#include "TrafficSimTunnels.h"
 #include "Logger.h"
 #include "NetworkStubs.h"
 #include "PathMapView.h"
@@ -297,6 +299,58 @@ namespace TunnelPortal::Debug
 			secondCell.cellInfo->edgesPerNetwork[networkIndex],
 			static_cast<uint32_t>(firstDirection),
 			static_cast<uint32_t>(secondDirection));
+	}
+
+	void LogPortalRecord(const char* label, const PortalCell& cell)
+	{
+		Logger& logger = Logger::GetInstance();
+		logger.WriteLineFormatted(
+			LogLevel::Debug,
+			"TunnelPortalTool: SPIKE %s portal (%u,%u) networkFlags=0x%08X avenue=%u road=%u lightRail=%u.",
+			label,
+			cell.endpoint.x,
+			cell.endpoint.z,
+			cell.occupant->GetNetworkFlag(),
+			static_cast<uint32_t>(cell.occupant->IsOfType(cISC4NetworkOccupant::Avenue)),
+			static_cast<uint32_t>(cell.occupant->IsOfType(cISC4NetworkOccupant::Road)),
+			static_cast<uint32_t>(cell.occupant->IsOfType(cISC4NetworkOccupant::LightRail)));
+
+		const Raw::TunnelMap* const map =
+			TrafficSimTunnels::GetMap(GameAccess::GetTrafficSimulator());
+		if (!TrafficSimTunnels::IsUsableMap(map))
+		{
+			return;
+		}
+		const uint16_t key = TrafficSimTunnels::PackedCellKey(cell.endpoint.x, cell.endpoint.z);
+		const uintptr_t bucketCount = static_cast<uintptr_t>(map->end - map->start);
+		for (const Raw::TunnelMapNode* node = map->start[key % bucketCount]; node; node = node->next)
+		{
+			if (node->key != key)
+			{
+				continue;
+			}
+			// value[1..9] are the costs of travel modes 0 to 8. Light rail is mode 7.
+			logger.WriteLineFormatted(
+				LogLevel::Debug,
+				"TunnelPortalTool: SPIKE %s record head=0x%08X type=%u cost walk=%g car=%g bus=%g train=%g truck=%g freight=%g subway=%g lightRail=%g monorail=%g.",
+				label,
+				node->value[0],
+				node->value[10] & 0xFFFF,
+				*reinterpret_cast<const float*>(&node->value[1]),
+				*reinterpret_cast<const float*>(&node->value[2]),
+				*reinterpret_cast<const float*>(&node->value[3]),
+				*reinterpret_cast<const float*>(&node->value[4]),
+				*reinterpret_cast<const float*>(&node->value[5]),
+				*reinterpret_cast<const float*>(&node->value[6]),
+				*reinterpret_cast<const float*>(&node->value[7]),
+				*reinterpret_cast<const float*>(&node->value[8]),
+				*reinterpret_cast<const float*>(&node->value[9]));
+			return;
+		}
+		logger.WriteLineFormatted(
+			LogLevel::Debug,
+			"TunnelPortalTool: SPIKE %s portal has no tunnel record.",
+			label);
 	}
 
 	void LogPathRefresh(

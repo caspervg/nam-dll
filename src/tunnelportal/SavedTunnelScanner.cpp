@@ -120,6 +120,10 @@ namespace TunnelPortal::SavedTunnelScanner
 					continue;
 				}
 
+				// The game made these records again on load, with one network type each.
+				TrafficSimTunnels::FixMultiNetworkCosts(trafficSimulator, first, firstTunnel);
+				TrafficSimTunnels::FixMultiNetworkCosts(trafficSimulator, second, secondTunnel);
+
 				const uint8_t firstVectorDirection = Geometry::InferTunnelPieceDirection(first, second);
 				const uint8_t secondVectorDirection = Geometry::InferTunnelPieceDirection(second, first);
 				const bool hasPerpendicularSurface =

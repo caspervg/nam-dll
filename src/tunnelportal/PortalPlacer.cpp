@@ -377,6 +377,11 @@ namespace TunnelPortal::PortalPlacer
 					secondPortalCell.endpoint,
 					firstPortalCell.tunnel,
 					secondPortalCell.tunnel);
+				// SPIKE, remove after the multi-network test.
+				Debug::TracePathMap("SPIKE first", firstPortalCell.tunnel);
+				Debug::TracePathMap("SPIKE second", secondPortalCell.tunnel);
+				Debug::LogPortalRecord("first", firstPortalCell);
+				Debug::LogPortalRecord("second", secondPortalCell);
 			}
 
 			// Both ends are registered with the traffic simulator by now, so this

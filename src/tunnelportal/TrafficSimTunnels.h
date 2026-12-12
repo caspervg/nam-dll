@@ -21,6 +21,14 @@ namespace TunnelPortal::TrafficSimTunnels
 	// Registry key for a portal cell: (x << 8) | z, low bytes only.
 	uint16_t PackedCellKey(uint32_t x, uint32_t z);
 
+	// Gives the tunnel record of a portal a cost for each travel mode that
+	// one of the portal's networks carries. The game uses only the first
+	// network type, so a tram in an avenue tunnel gets no usable cost.
+	void FixMultiNetworkCosts(
+		cISC4TrafficSimulator* trafficSimulator,
+		const Endpoint& endpoint,
+		cIGZUnknown* tunnel);
+
 	// Tells the simulator two tunnel occupants were (re)linked and re-solves
 	// connectivity over their cells.
 	void NotifyLinkedTunnels(

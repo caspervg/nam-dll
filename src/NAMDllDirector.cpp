@@ -224,7 +224,8 @@ public:
 	NAMDllDirector() : settings()
 	{
 		Logger& logger = Logger::GetInstance();
-		logger.Init(GetDllFolderPath() / PluginLogFileName, LogLevel::Error);
+		// SPIKE: Debug level. Restore LogLevel::Error after the multi-network test.
+		logger.Init(GetDllFolderPath() / PluginLogFileName, LogLevel::Debug);
 		logger.WriteLogFileHeader("NAM DLL v" PLUGIN_VERSION_STR);
 		Check4GBPatch::WritePatchStatusToLogFile();
 	}
