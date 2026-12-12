@@ -37,6 +37,9 @@ TEXTURE = 0x4A7E1A00
 G_STYLES = 0x4A7B6E40
 G_AVENUE_PIECES = 0xCB730FAC
 NETWORK_AVENUE = 6
+T_PNG = 0x856DDBAC
+# Selector icons, made by tools/tunnel-style-icons/make_icons.py.
+ICONS = os.path.join(HERE, '..', '..', 'resources', 'tunnel-portal-styles', 'icons')
 
 # Top of the model at the hill side. build_model.py has the same value.
 MOUTH_HEIGHT = 8.4
@@ -85,10 +88,11 @@ def load_mesh(mirror, rotation):
     return mesh
 
 
-def portal_exemplar(name, instance, model=None, heights=(0.0, MOUTH_HEIGHT)):
-    """As the native Avenue portal exemplar. A single RKT0 model did not draw in game."""
+def portal_exemplar(name, instance, model=None, heights=(0.0, MOUTH_HEIGHT), exemplar_type=0x0B):
+    """As the native Avenue portal exemplar. A single RKT0 model did not draw in game.
+    A Road portal needs Exemplar Type 6 (docs/tunnel-portal-styles.md, FLUP styles)."""
     props = [
-        base.prop_uint32(0x00000010, [0x0000000B]),
+        base.prop_uint32(0x00000010, [exemplar_type]),
         base.prop_string(0x00000020, name),
         base.prop_uint32(0x27812821, [base.T_S3D, base.G_MODELS, model or instance]),   # ResourceKeyType1
         base.prop_float_multi(0x4835C6A5, [-8.0, 8.0, -8.0, 8.0, *heights]),  # BoundingBox
@@ -97,28 +101,41 @@ def portal_exemplar(name, instance, model=None, heights=(0.0, MOUTH_HEIGHT)):
     return b'EQZB1###' + struct.pack('<IIII', 0, 0, 0, len(props)) + b''.join(props)
 
 
-def style_exemplar(name='Tram in Avenue', halves=(LEFT, RIGHT), mouth_height=MOUTH_HEIGHT, approaches=None):
-    """approaches: the approach pieces of each half, nearest to the portal first."""
+def style_exemplar(name='Tram in Avenue', halves=(LEFT, RIGHT), mouth_height=MOUTH_HEIGHT, approaches=None,
+                   network=NETWORK_AVENUE, icon=None):
+    """halves: one portal exemplar per portal tile. approaches: the approach
+    pieces of each portal tile, nearest to the portal first."""
     props = [
         base.prop_string(0x00000020, name),
         base.prop_uint32(0x4A7B6E41, [2]),                # Schema Version
-        base.prop_uint32(0x4A7B6E42, [NETWORK_AVENUE]),
-        base.prop_uint32(0x4A7B6E43, [2]),                # Portal Tile Count
+        base.prop_uint32(0x4A7B6E42, [network]),
+        base.prop_uint32(0x4A7B6E43, [len(halves)]),      # Portal Tile Count
         base.prop_uint32(0x4A7B6E44, [halves[0]]),
-        base.prop_uint32(0x4A7B6E45, [halves[1]]),
-        struct.pack('<IHHBf', 0x4A7B6E48, 0x0900, 0x0000, 0, mouth_height),
     ]
+    if len(halves) == 2:
+        props.append(base.prop_uint32(0x4A7B6E45, [halves[1]]))
+    props.append(struct.pack('<IHHBf', 0x4A7B6E48, 0x0900, 0x0000, 0, mouth_height))
     if approaches:
         props.append(base.prop_uint32(0x4A7B6E4A, list(approaches[0])))   # Approach Exemplars
-        props.append(base.prop_uint32(0x4A7B6E4B, list(approaches[1])))   # Approach Exemplars 1
+        if len(halves) == 2:
+            props.append(base.prop_uint32(0x4A7B6E4B, list(approaches[1])))   # Approach Exemplars 1
+    if icon:
+        props.append(base.prop_uint32(0x4A7B6E46, [G_STYLES]))     # Icon Group
+        props.append(base.prop_uint32(0x4A7B6E47, [icon]))         # Icon Instance
     return b'EQZB1###' + struct.pack('<IIII', 0, 0, 0, len(props)) + b''.join(props)
+
+
+def icon_entry(style, key):
+    """The selector icon icons/<key>.png at T_PNG-G_STYLES-<style>."""
+    with open(os.path.join(ICONS, key + '.png'), 'rb') as f:
+        return (T_PNG, G_STYLES, style), f.read()
 
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
         HERE, '..', '..', 'resources', 'tunnel-portal-styles', 'NAM_TunnelPortalStyleTramAvenue.dat')
 
-    entries = [((base.T_EXEMPLAR, G_STYLES, STYLE), style_exemplar())]
+    entries = [((base.T_EXEMPLAR, G_STYLES, STYLE), style_exemplar(icon=STYLE)), icon_entry(STYLE, 'tram-avenue')]
     halves = [
         (LEFT, 'Tram in Avenue Tunnel Portal Left', False, LEFT_PATHS),
         (RIGHT, 'Tram in Avenue Tunnel Portal Right', True, mirrored_paths(LEFT_PATHS)),

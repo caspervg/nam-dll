@@ -4,12 +4,14 @@ with BAT4Blender.
 In the running Blender (scene only, for a look):
 
     exec(compile(open(path).read(), path, 'exec'), {'__file__': path, '__name__': 'build_ramp'})
-    build('tia')
+    build('tia')        # or 'tir', 'wtir'
 
 Full render by day, by Maxis night and by Dark Nite, zoom 5 in HD, in the
 background. Name the modes after the style to render only those:
 
     blender -b --python build_ramp.py -- tia [DAY MAXIS_NIGHT DARK_NIGHT]
+
+A one-tile style (tir) is a 1 x 3 tile ramp, a two-tile style a 2 x 3 one.
 
 The render writes the BAT4Blender output (one OBJ per view, 256 px PNG
 slices, night slices with the night bit in the name) to bat/<style>/.
@@ -62,6 +64,13 @@ WALL_LAMP_YS = (-4.0, 4.0, 12.0, 20.0)
 # The LOD is one flat plane at this height, as the NAM ramp props. Lower, the
 # terrain of the approach tiles drew over it in game.
 LOD_HEIGHT = 0.3
+# Under the BAT4Blender sky, a neutral grey floor in the sun renders as this
+# linear colour: the light is magenta, and AgX showed the road pink next to
+# the network tiles. The day pass maps this colour to white, and uses the
+# Standard view so the floor keeps the contrast of the NAM texture. Measured
+# on the wtir floor: hue within 4 %, brightness within 6 % of the texture.
+DAY_WHITE_POINT = (1.166, 1.0, 1.117)
+PLATE_TEXT_SIZE = 0.5    # 0.7 filled the plate
 GUARDRAIL_FROM = 0.0    # the guardrails between road and tram start here
 POST_SPACING = 1.905
 # W-beam cross-section: (distance in front of the blockouts, height above the ground).
@@ -83,7 +92,35 @@ STYLES = {
         piers=[(-4.5, -3.7), (3.7, 4.5)],
         # Above each car lane, west to east. The tram bore has the name plate.
         signals=[-11.2, -6.8, 6.8, 11.2],
-        plate_text='TUNNEL',    # the font writes it in Simlish glyphs
+        plate_text='TUNNEL',    # the font writes it in Simlish glyphs. Each style has its own word.
+    ),
+    # NAM Tram in Road, one tile. Its texture spans the whole tile: u = 0 is
+    # the west sidewalk, u = 1 the east one. The kerbs are at 7.0 m.
+    'tir': dict(
+        gid=0x4A7E4A00,
+        surface='surface_58480F04.png',
+        half_width=8.0,
+        wall_x=7.0,
+        floor=[(-7.0, 7.0, 0.0625, 0.9375)],
+        sidewalk=(0.044, 0.0),
+        # Between the car lane (3.75 m out) and the tram (2.0 m, 1.35 m wide).
+        piers=[(-4.15, -3.45), (3.45, 4.15)],
+        signals=[-5.5, 5.5],
+        plate_text='TRAMWAY',
+    ),
+    # Wide Tram in Road of nam-mbcw-extension, two tiles. The texture is the
+    # west tile 0x5C570000: u = 0 is the outer edge, u = 1 the centre line.
+    # The road has TiR's cross-section inside the kerbs at 7.0 m.
+    'wtir': dict(
+        gid=0x4A7E8A00,
+        surface='surface_5C570004.png',
+        half_width=16.0,
+        wall_x=7.0,
+        floor=[(-7.0, 0.0, 0.5625, 1.0), (0.0, 7.0, 1.0, 0.5625)],
+        sidewalk=(0.544, 0.0),
+        piers=[(-4.15, -3.45), (3.45, 4.15)],
+        signals=[-5.5, 5.5],
+        plate_text='CENTRUM',
     ),
 }
 
@@ -394,7 +431,7 @@ def build_plate_text(style, scene, mats, y, z):
     if font:
         curve.font = bpy.data.fonts.load(font, check_existing=True)
     curve.align_x, curve.align_y = 'CENTER', 'CENTER'
-    curve.size = 0.7
+    curve.size = PLATE_TEXT_SIZE
     curve.extrude = 0.004
     curve.materials.append(mats['white'])
     ob = bpy.data.objects.new('TRP_PlateText', curve)
@@ -586,6 +623,7 @@ def build(name):
     scene.cycles.samples = 96
     scene.cycles.use_denoising = True
     scene.render.film_transparent = True
+    day_colours(scene, True)
 
     mats = materials(style)
     r = Ramp()
@@ -613,6 +651,16 @@ def build(name):
     scene.b4b.group_id = '%08x' % style['gid']
     scene.b4b.hd = 'HD'     # zoom 5 at double resolution
     return scene
+
+
+def day_colours(scene, day):
+    """The day pass: Standard view and white balance (DAY_WHITE_POINT). The
+    night passes keep AgX, which their lights were tuned for."""
+    settings = scene.view_settings
+    settings.view_transform = 'Standard' if day else 'AgX'
+    settings.use_white_balance = day
+    if day:
+        settings.white_balance_whitepoint = DAY_WHITE_POINT
 
 
 def night_world(dark=False):
@@ -651,6 +699,7 @@ def render(name, out_dir, modes=('DAY', 'MAXIS_NIGHT', 'DARK_NIGHT')):
             scene.b4b.night = mode
             scene.world = world
             scene.cycles.samples = samples
+            day_colours(scene, mode == 'DAY')
             for z in Zoom:
                 for v in Rotation:
                     Rig.setup(v, z, hd=hd)
@@ -662,6 +711,7 @@ def render(name, out_dir, modes=('DAY', 'MAXIS_NIGHT', 'DARK_NIGHT')):
         scene.b4b.night = 'DAY'
         scene.world = day
         scene.cycles.samples = 96
+        day_colours(scene, True)
     return files
 
 
