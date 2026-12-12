@@ -15,15 +15,47 @@ index resource.
 | Property | ID | Type | Required | Meaning |
 | --- | --- | --- | --- | --- |
 | Exemplar Name | `0x00000020` | String | yes | Name shown in the selector |
-| Schema Version | `0x4A7B6E41` | Uint32 | yes | Must be `1` |
+| Schema Version | `0x4A7B6E41` | Uint32 | yes | `1` or `2` |
 | Network Type | `0x4A7B6E42` | Uint32 | yes | SC4 network enum; Avenue is `6` |
 | Portal Tile Count | `0x4A7B6E43` | Uint32 | yes | `1` or `2` |
 | Portal Exemplar 0 | `0x4A7B6E44` | Uint32 | yes | Canonical first facade half |
 | Portal Exemplar 1 | `0x4A7B6E45` | Uint32 | two-tile only | Canonical second facade half |
 | Icon Group | `0x4A7B6E46` | Uint32 | no | Group of an optional four-frame PNG icon |
 | Icon Instance | `0x4A7B6E47` | Uint32 | no | Instance of the optional four-frame PNG icon |
+| Mouth Height | `0x4A7B6E48` | Float32 | no, schema 2 | `0`-`100` m that the mouth-side corners rise. Omitted: the network's native value |
+| Rotation Offset | `0x4A7B6E49` | Uint32 | no, schema 2 | `0`-`3` quarter turns added to the native piece rotation |
+| Approach Exemplars | `0x4A7B6E4A` | Uint32 list | no, schema 2, one-tile only | `1`-`4` network pieces in front of the portal, nearest first |
 
-For schema version 1 the replacement portal exemplars must preserve the
+Schema 2 adds Mouth Height, Rotation Offset and Approach Exemplars. A DLL that knows only
+schema 1 rejects a schema 2 style. Use schema 1 when a style needs neither
+property.
+
+The native insertion raises the two mouth-side corners by the network's
+`TunnelModelHeights`. Mouth Height replaces that value for the call. Use `0`
+for portals that dig into level ground, such as the NAM FLUP ramps: the cell
+then keeps its current corner heights.
+
+Approach Exemplars are placed on the straight tiles in front of each portal,
+away from the tunnel. They use the rotation of the portal piece. The DLL
+checks all approach cells of both portals before it builds anything. Each
+cell must be a straight tile of the portal network that leads to the portal.
+The DLL places them with `cSC4NetworkTool::InsertNetworkOccupant`
+(`0x006278a0`), which looks up the exemplar in the network group. Then it
+marks each new tile usable, as it does for the portals. Without that step
+the tiles stay hidden: traffic uses them, but T21 props such as the FLUP
+ramp texture do not show.
+
+Rotation Offset is for models whose tunnel does not run north at rotation 0.
+The native piece rotation is `(rotation adjustment + direction) & 3`, where
+the direction points into the tunnel. The offset is added to the rotation
+adjustment for the call. It turns the model and its paths together.
+
+`InsertTunnelPiece` looks up the portal exemplar only in the network's own
+exemplar group (Road `0x2821ED93`). It does not fall back to the puzzle-piece
+group `0xA8434037`. A RUL0 puzzle-piece tile can only be a portal through a
+clone in the network group.
+
+For both schema versions the replacement portal exemplars must preserve the
 native portal path topology. Authors should clone the corresponding base
 network portal exemplars and change only façade/model resources. The DLL
 substitutes these exemplar IDs inside the native tunnel-piece insertion call;
@@ -85,3 +117,49 @@ wears Rivit's STR concrete face on the rail portal exemplar with a custom
 centered path derived from the STR path's class-1 (single-track) strokes.
 The Highway and Ground Highway styles ship but still need the in-game
 placement/orientation validation noted above.
+
+## FLUP styles
+
+`resources/tunnel-portal-styles/NAM_TunnelPortalStyleFlup.dat` holds two
+one-tile styles with schema 2: one for Road and one for Street. Both need the
+NAM for models, paths and T21s.
+
+`FLUP Road Ramp` (`6534284A-4A7B6E40-4A7B7021`) is the FLEX URoad ramp
+(RUL0 `0x5620`). Its tiles go from 0 m to -3, -7 and -10 m.
+
+- Portal: `6534284A-2821ED93-4A7B7030`, a copy of the NAM exemplar
+  `6534284A-2821ED93-53E70000` with the same RKT3 models. The DAT also has
+  a copy of its path at `296678F7-A966883F-4A7B7030`. A new instance keeps
+  the NAM's own ramp tile unchanged.
+- Mouth Height `0`. Approach Exemplars `0x53E70010`, `0x53E70020`. These are
+  the NAM exemplars, placed as plain Road pieces.
+- NAM RUL2 (`Sec7o_SubRHW.txt`) joins the three tiles with one rotation, and
+  the deeper tile lies in the tunnel direction. So the approach tiles take the
+  portal's rotation, and no offset is needed.
+
+`FLUP Street Hillside Portal` (`6534284A-4A7B6E40-4A7B7020`) uses the NAM
+piece "Street tunnel into FLUPs" (RUL0 `0x7A07`, tile `0x53E63900`). It is a
+hillside portal, not a ramp.
+
+- Network: Street. The Street tunnel needs the NAM DLL Street tunnel patch
+  and `NAM_Tunnels_Street.dat`.
+- Portal: `6534284A-A92A02EA-53E63900`, a copy of the NAM exemplar
+  `6534284A-A8434037-53E63900` in the Street group. It keeps the instance, so
+  the NAM path and the RKT3 models apply without copies.
+- The tunnel structure is prop `0x9874C32C` ("NAM_FLUP Street OST Tunnel
+  Portal", 10.1 m high), which the NAM T21 places 5 m below the tile. The prop
+  is a billboard: a flat top face with the trench painted on it, and two
+  vertical faces toward the camera. Mouth Height `7.5` is the NAM L1 height.
+  With `5`, the prop stood above the flat ground in game.
+- At rotation 0 the tile's road runs down to the south. Native portals run
+  into the tunnel to the north at rotation 0, so the offset is 2.
+
+`InsertTunnelPiece` does not give the occupant a piece ID. The T21 manager
+matches on that ID, so the DLL stores the portal exemplar ID at occupant
+`+0xFC` after the insert. `PieceId` (`0x00459960`) reads that field. In the
+game, only `SetQuadDraw` (`0x0061b490`) writes it, and only
+`InsertNetworkOccupant` calls that. The field is at `+0xF8` on the Mac.
+
+A portal copy needs Exemplar Type `6` and a BoundingBox of -8..8, like the
+native Road portal. The NAM tiles have type `0x0B` and no BoundingBox. A
+portal copy without these values did not carry traffic in a game test.

@@ -5,6 +5,7 @@
 #include "cRZAutoRefCount.h"
 
 #include <cstdint>
+#include <vector>
 
 class cIGZUnknown;
 class cISC4NetworkOccupant;
@@ -50,6 +51,24 @@ namespace TunnelPortal::PieceInserter
 		uint8_t direction,
 		uint8_t sequenceIndex,
 		cSC4NetworkCellInfo* cellInfo,
+		const Styles::Style& style);
+
+	// The cells for a style's approach tiles, nearest to the portal first.
+	// Returns false when one of them is not a straight tile of the portal
+	// network that leads to the portal.
+	bool FindApproachCells(
+		cSC4NetworkTool* tool,
+		const Endpoint& portal,
+		uint8_t direction,
+		const Styles::Style& style,
+		std::vector<cSC4NetworkCellInfo*>& cellsOut);
+
+	// Replaces the occupants of the approach cells with the style's approach
+	// pieces, in the rotation of the portal piece.
+	void InsertApproachTiles(
+		cSC4NetworkTool* tool,
+		const std::vector<cSC4NetworkCellInfo*>& cells,
+		const cISC4NetworkOccupant* portalOccupant,
 		const Styles::Style& style);
 
 	// QueryInterfaces an occupant to the tunnel-occupant interface.

@@ -3,6 +3,7 @@
 #include "GameAddresses.h"
 #include "Logger.h"
 #include "NetworkStubs.h"
+#include "SC4List.h"
 #include "GZCLSIDDefs.h"
 #include "cISC4NetworkOccupant.h"
 #include "cISC4Occupant.h"
@@ -120,12 +121,111 @@ namespace TunnelPortal::PieceInserter
 			return nullptr;
 		}
 
+		if (sequenceIndex >= tool->tunnelRotations.size()
+			|| sequenceIndex >= tool->tunnelModelHeights.size())
+		{
+			return nullptr;
+		}
+
+		// InsertTunnelPiece raises the two mouth-side corners by the model
+		// height. A style can set its own height. FLUPs use 0 and stay flat.
+		uint32_t& rotation = tool->tunnelRotations.begin()[sequenceIndex];
+		float& modelHeight = tool->tunnelModelHeights.begin()[sequenceIndex];
 		const uint32_t nativeExemplarId = exemplarIds[sequenceIndex];
+		const uint32_t nativeRotation = rotation;
+		const float nativeModelHeight = modelHeight;
 		exemplarIds[sequenceIndex] = style.portalExemplarIds[styleExemplarIndex];
+		rotation = nativeRotation + style.rotationOffset;
+		if (style.mouthHeight)
+		{
+			modelHeight = *style.mouthHeight;
+		}
 		cISC4NetworkOccupant* const occupant =
 			Game::InsertTunnelPiece(tool, direction, sequenceIndex, cellInfo);
+		modelHeight = nativeModelHeight;
+		rotation = nativeRotation;
 		exemplarIds[sequenceIndex] = nativeExemplarId;
+
+		// A tunnel piece gets no piece ID, so T21 props never match it. Use
+		// the style exemplar ID, as NAM T21s for FLUP portals expect.
+		if (occupant)
+		{
+			const uint32_t pieceId = style.portalExemplarIds[styleExemplarIndex];
+			Game::FieldAt<uint32_t>(occupant, Field::kOccupantPieceId) = pieceId;
+			if (occupant->PieceId() != pieceId)
+			{
+				Logger::GetInstance().WriteLineFormatted(
+					LogLevel::Error,
+					"TunnelPortalTool: the %s portal props may not show. The piece ID did not take (%08X).",
+					style.name.c_str(),
+					occupant->PieceId());
+			}
+		}
 		return occupant;
+	}
+
+	bool FindApproachCells(
+		cSC4NetworkTool* tool,
+		const Endpoint& portal,
+		uint8_t direction,
+		const Styles::Style& style,
+		std::vector<cSC4NetworkCellInfo*>& cellsOut)
+	{
+		cellsOut.clear();
+		const uint8_t inward = Geometry::TunnelPieceDirectionToPathDirection(direction);
+		const uint8_t outward = inward ^ 2;
+		const auto edge = [](uint32_t edges, uint8_t side) { return (edges >> (side * 8)) & 0xff; };
+
+		for (size_t i = 1; i <= style.approachExemplarIds.size(); ++i)
+		{
+			Endpoint cell = portal;
+			cell.x += kNextX[outward] * static_cast<int32_t>(i);
+			cell.z += kNextZ[outward] * static_cast<int32_t>(i);
+			cSC4NetworkCellInfo* const cellInfo = GetEndpointCell(tool, cell);
+			if (!cellInfo)
+			{
+				return false;
+			}
+
+			// Only a straight tile that leads to the portal can take a ramp piece.
+			const uint32_t edges = cellInfo->edgesPerNetwork[static_cast<uint32_t>(portal.networkType)];
+			if (edge(edges, inward) == 0
+				|| edge(edges, (inward + 1) & 3) != 0
+				|| edge(edges, (inward + 3) & 3) != 0)
+			{
+				return false;
+			}
+			cellsOut.push_back(cellInfo);
+		}
+		return true;
+	}
+
+	void InsertApproachTiles(
+		cSC4NetworkTool* tool,
+		const std::vector<cSC4NetworkCellInfo*>& cells,
+		const cISC4NetworkOccupant* portalOccupant,
+		const Styles::Style& style)
+	{
+		if (!portalOccupant)
+		{
+			return;
+		}
+
+		// The ramp pieces of a FLUP share one rotation with the portal tile
+		// (NAM RUL2 for 0x53E70000 to 0x53E70020).
+		Game::SolvedCell solvedCell;
+		solvedCell.rotationAndFlip = portalOccupant->GetRotation() & 3;
+		for (size_t i = 0; i < cells.size() && i < style.approachExemplarIds.size(); ++i)
+		{
+			solvedCell.pieceId = style.approachExemplarIds[i];
+			// The game adds a reference before it appends, and the list releases it.
+			SC4List<cISC4NetworkOccupant*> occupants;
+			Game::InsertNetworkOccupant(tool, cells[i], &solvedCell, &occupants);
+			for (cISC4NetworkOccupant* const occupant : occupants)
+			{
+				MarkOccupantUsable(occupant, "approach");
+			}
+		}
 	}
 
 	bool QueryTunnelOccupant(

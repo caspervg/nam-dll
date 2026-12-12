@@ -3,7 +3,9 @@
 #include "cISC4NetworkOccupant.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -11,7 +13,9 @@ namespace TunnelPortal::Styles
 {
 	constexpr uint32_t kExemplarType = 0x6534284A;
 	constexpr uint32_t kExemplarGroup = 0x4A7B6E40;
-	constexpr uint32_t kSchemaVersion = 1;
+	// Version 2 adds mouth height, rotation offset and approach tiles. Older
+	// DLLs reject it, so they do not place a FLUP style without its ramp.
+	constexpr uint32_t kSchemaVersion = 2;
 
 	// A style is an exemplar in kExemplarGroup. Exemplar Name is the standard
 	// 0x00000020 property; the remaining properties are NAM-owned.
@@ -23,6 +27,11 @@ namespace TunnelPortal::Styles
 	constexpr uint32_t kPropertyPortalExemplar1 = 0x4A7B6E45;
 	constexpr uint32_t kPropertyIconGroup = 0x4A7B6E46;
 	constexpr uint32_t kPropertyIconInstance = 0x4A7B6E47;
+	constexpr uint32_t kPropertyMouthHeight = 0x4A7B6E48;
+	constexpr uint32_t kPropertyRotationOffset = 0x4A7B6E49;
+	constexpr uint32_t kPropertyApproachExemplars = 0x4A7B6E4A;
+
+	constexpr size_t kMaxApproachTiles = 4;
 
 	struct Style
 	{
@@ -32,6 +41,15 @@ namespace TunnelPortal::Styles
 		std::array<uint32_t, 2> portalExemplarIds{};
 		uint32_t iconGroup = 0;
 		uint32_t iconInstance = 0;
+		// Height in metres that the mouth-side corners rise, instead of the
+		// network's native value. 0 keeps the cell flat (FLUPs).
+		std::optional<float> mouthHeight;
+		// Quarter turns added to the native piece rotation, for models whose
+		// tunnel does not run north at rotation 0.
+		uint8_t rotationOffset = 0;
+		// Network pieces placed in front of the portal, nearest first. They
+		// take the portal's rotation. One-tile styles only.
+		std::vector<uint32_t> approachExemplarIds;
 		bool useNativeExemplars = false;
 	};
 

@@ -197,6 +197,22 @@ namespace TunnelPortal::PortalPlacer
 				}
 				portalCellCount = firstPortalCellCount;
 
+				// Check both ramps before anything is built, so a failure
+				// leaves the city as it was.
+				std::vector<cSC4NetworkCellInfo*> firstApproachCells;
+				std::vector<cSC4NetworkCellInfo*> secondApproachCells;
+				if (!PieceInserter::FindApproachCells(tool, first, firstDirection, style, firstApproachCells)
+					|| !PieceInserter::FindApproachCells(tool, second, secondDirection, style, secondApproachCells))
+				{
+					logger.WriteLineFormatted(
+						LogLevel::Error,
+						"TunnelPortalTool: could not place the %s style. Build %u straight %s tiles in front of each portal, then try again.",
+						style.name.c_str(),
+						static_cast<uint32_t>(style.approachExemplarIds.size()),
+						Geometry::NetworkTypeName(first.networkType));
+					return false;
+				}
+
 				for (size_t i = 0; i < portalCellCount; ++i)
 				{
 					PieceInserter::PrepareEndpointCell(firstPortalCells[i].cellInfo);
@@ -217,6 +233,9 @@ namespace TunnelPortal::PortalPlacer
 						secondPortalCells[i].cellInfo,
 						style);
 				}
+
+				PieceInserter::InsertApproachTiles(tool, firstApproachCells, firstPortalCells[0].occupant, style);
+				PieceInserter::InsertApproachTiles(tool, secondApproachCells, secondPortalCells[0].occupant, style);
 			}
 
 			for (size_t i = 0; i < portalCellCount; ++i)

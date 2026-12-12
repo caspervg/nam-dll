@@ -4,6 +4,8 @@
 #include "cGZPersistResourceKey.h"
 #include "cIGZPersistResourceKeyList.h"
 #include "cIGZPersistResourceManager.h"
+#include "cIGZVariant.h"
+#include "cISCProperty.h"
 #include "cISCPropertyHolder.h"
 #include "cISCResExemplar.h"
 #include "cRZAutoRefCount.h"
@@ -17,6 +19,75 @@ namespace
 {
 	constexpr uint32_t kMaximumNetworkType =
 		static_cast<uint32_t>(cISC4NetworkOccupant::GroundHighway);
+
+	const cIGZVariant* GetPropertyValue(const cISCPropertyHolder* properties, uint32_t id)
+	{
+		const cISCProperty* const property = properties->GetProperty(id);
+		return property ? property->GetPropertyValue() : nullptr;
+	}
+
+	// Optional. False only when the property is there but is not one float
+	// between 0 and 100.
+	bool ReadMouthHeight(const cISCPropertyHolder* properties, std::optional<float>& heightOut)
+	{
+		const cIGZVariant* const value =
+			GetPropertyValue(properties, TunnelPortal::Styles::kPropertyMouthHeight);
+		if (!value)
+		{
+			return true;
+		}
+
+		float height = 0.0f;
+		if (value->GetType() == cIGZVariant::Type::Float32)
+		{
+			height = value->GetValFloat32();
+		}
+		else if (value->GetType() == cIGZVariant::Type::Float32Array && value->GetCount() == 1)
+		{
+			height = value->RefFloat32()[0];
+		}
+		else
+		{
+			return false;
+		}
+
+		if (!(height >= 0.0f && height <= 100.0f))
+		{
+			return false;
+		}
+		heightOut = height;
+		return true;
+	}
+
+	// Optional. False only when the property is there but is not a list of
+	// 1 to kMaxApproachTiles non-zero IDs.
+	bool ReadApproachExemplars(const cISCPropertyHolder* properties, std::vector<uint32_t>& idsOut)
+	{
+		const cIGZVariant* const value =
+			GetPropertyValue(properties, TunnelPortal::Styles::kPropertyApproachExemplars);
+		if (!value)
+		{
+			return true;
+		}
+
+		if (value->GetType() == cIGZVariant::Type::Uint32)
+		{
+			idsOut.assign(1, value->GetValUint32());
+		}
+		else if (value->GetType() == cIGZVariant::Type::Uint32Array)
+		{
+			const uint32_t* const ids = value->RefUint32();
+			idsOut.assign(ids, ids + value->GetCount());
+		}
+		else
+		{
+			return false;
+		}
+
+		return !idsOut.empty()
+			&& idsOut.size() <= TunnelPortal::Styles::kMaxApproachTiles
+			&& std::find(idsOut.begin(), idsOut.end(), 0u) == idsOut.end();
+	}
 
 	bool ReadStyle(
 		cIGZPersistResourceManager* resourceManager,
@@ -44,7 +115,8 @@ namespace
 			|| !properties->GetProperty(
 				TunnelPortal::Styles::kPropertySchemaVersion,
 				schemaVersion)
-			|| schemaVersion != TunnelPortal::Styles::kSchemaVersion
+			|| schemaVersion == 0
+			|| schemaVersion > TunnelPortal::Styles::kSchemaVersion
 			|| !properties->GetProperty(
 				TunnelPortal::Styles::kPropertyNetworkType,
 				networkType)
@@ -73,6 +145,22 @@ namespace
 		{
 			return false;
 		}
+
+		uint32_t rotationOffset = 0;
+		if (schemaVersion >= 2)
+		{
+			properties->GetProperty(
+				TunnelPortal::Styles::kPropertyRotationOffset,
+				rotationOffset);
+			if (rotationOffset > 3
+				|| !ReadMouthHeight(properties, style.mouthHeight)
+				|| !ReadApproachExemplars(properties, style.approachExemplarIds)
+				|| (tileCount != 1 && !style.approachExemplarIds.empty()))
+			{
+				return false;
+			}
+		}
+		style.rotationOffset = static_cast<uint8_t>(rotationOffset);
 
 		properties->GetProperty(
 			TunnelPortal::Styles::kPropertyIconGroup,

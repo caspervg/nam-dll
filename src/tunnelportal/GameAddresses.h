@@ -44,6 +44,26 @@ namespace TunnelPortal::Game
 	inline const pfn_InsertTunnelPiece InsertTunnelPiece =
 		reinterpret_cast<pfn_InsertTunnelPiece>(0x00628390);
 
+	// cSC4NetworkTool::tSolvedCell: the piece a solved cell gets.
+	struct SolvedCell
+	{
+		uint32_t pieceId = 0;
+		uint8_t rotationAndFlip = 0;  // bits 0-1 rotation, bit 7 flip
+		uint32_t unknown = 0;
+	};
+	static_assert(sizeof(SolvedCell) == 0xc);
+
+	// cSC4NetworkTool::InsertNetworkOccupant (vtable +0x120, Mac +0x128)
+	// Replaces the occupant of a cell with a plain network piece. The exemplar
+	// is looked up in the network's group. occupantList may be null.
+	using pfn_InsertNetworkOccupant = void (__thiscall*)(
+		cSC4NetworkTool* tool,
+		cSC4NetworkCellInfo* cellInfo,
+		const SolvedCell* solvedCell,
+		void* occupantList);
+	inline const pfn_InsertNetworkOccupant InsertNetworkOccupant =
+		reinterpret_cast<pfn_InsertNetworkOccupant>(0x006278a0);
+
 	// cSC4NetworkTunnelOccupant::SetOtherEndOccupant
 	// Points one portal at the occupant on the far side of the tunnel.
 	using pfn_SetOtherEndOccupant = void (__thiscall*)(
@@ -224,6 +244,12 @@ namespace TunnelPortal::Game
 		// drag; kToolDraggedCellsEnd is its end pointer.
 		constexpr size_t kToolDraggedCells = 0x60;        // SC4Point<uint32_t>*
 		constexpr size_t kToolDraggedCellsEnd = 0x64;     // SC4Point<uint32_t>*
+
+		// cSC4NetworkOccupant, from its cISC4NetworkOccupant pointer. PieceId
+		// (0x00459960) returns it, and the T21 manager matches on it. Only
+		// SetQuadDraw (0x0061b490) writes it: InsertNetworkOccupant calls that,
+		// InsertTunnelPiece does not.
+		constexpr size_t kOccupantPieceId = 0xfc;         // uint32_t
 
 		// cSC4TrafficSimulator
 		constexpr size_t kTrafficSimTunnelMap = 0xc8;     // Raw::TunnelMap
