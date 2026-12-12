@@ -22,13 +22,14 @@ namespace TunnelPortal::PathStitcher
 	// peerPathKeyLowWord (0xFFFF = none, or kAutomaticPeerPathLookup) rewrites
 	// the key looked up on the peer's path map.
 	// peerMouthPathDirection (0xFF = unknown) is the peer portal's facing in
-	// path-direction numbering. Automatic lookup prefers peer paths that enter
-	// from that side, so the stitch lands at the peer's tunnel mouth rather
-	// than at its surface edge.
+	// path-direction numbering. Automatic lookup accepts only peer paths that
+	// enter from that side, so the stitch lands at the peer's tunnel mouth
+	// rather than at its surface edge.
 	//
 	// Returns false when the refresh could not run (null occupant or missing
-	// path info), meaning `self` has no usable tunnel path map. Callers must
-	// treat a false return as an incompletely stitched portal.
+	// path info) or when a self path found no peer path. Both cases log an
+	// Error line. Callers must treat a false return as an incompletely
+	// stitched portal.
 	bool RefreshTunnelPathInfo(
 		cIGZUnknown* self,
 		cIGZUnknown* otherEnd,

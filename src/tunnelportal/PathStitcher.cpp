@@ -10,6 +10,7 @@
 #include "cIGZUnknown.h"
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 namespace TunnelPortal::PathStitcher
@@ -64,8 +65,23 @@ namespace TunnelPortal::PathStitcher
 		// returns, so the choice decides where automata surface. A peer path
 		// entering from the peer's mouth side starts at the mouth, the deepest
 		// point inside the portal tile; any other peer path starts at a surface
-		// edge and makes traffic skip the peer portal. Rank mouth-side entry
-		// above the uniqueness index, and use geometry only to break ties.
+		// edge and makes traffic skip the peer portal. Automatic lookup
+		// therefore accepts only peer paths that enter from the peer's mouth.
+		// A key with no such peer path counts as unresolved.
+		//
+		// Among the accepted paths, prefer the same uniqueness index, then the
+		// same lane across the mouth.
+
+		// Offset of a point from its cell centre, to the right of travel.
+		float LaneOffset(const Raw::PathPoint& point, uint8_t travelDirection)
+		{
+			const bool travelsAlongX = (travelDirection & 1) == 0;
+			const float across = travelsAlongX ? point.z : point.x;
+			const float offset = across - std::floor(across / 16.0f) * 16.0f - 8.0f;
+			const bool rightIsPositive = travelDirection == 1 || travelDirection == 2;
+			return rightIsPositive ? offset : -offset;
+		}
+
 		uint32_t __stdcall ResolvePeerPathLookupKey(uint32_t originalKey)
 		{
 			if (sCustomPeerPathLookupKeyLowWord == 0xFFFF)
@@ -110,9 +126,12 @@ namespace TunnelPortal::PathStitcher
 				PathMapView::FindKey(PathMapView::GetPathMap(sCustomSelfPathInfo), originalKey);
 			const Raw::PathPoint* const sourceLastPoint = PathMapView::LastPoint(sourceNode);
 			const uint32_t originalUniqueIndex = originalKey & 0x00FF0000u;
+			// MakeTunnelPaths passes only self paths that exit toward the self
+			// mouth, so the exit byte is the direction of travel.
+			const uint8_t selfTravelDirection = static_cast<uint8_t>(originalKey) & 3;
 			const Raw::PathMapNode* bestNode = nullptr;
-			uint32_t bestScore = 0;
-			float bestDistanceSquared = 3.4e38f;
+			bool bestKeepsUniqueIndex = false;
+			float bestLaneMismatch = 3.4e38f;
 			uint32_t visitedNodes = 0;
 			for (Raw::PathMapNode** bucket = peerMap->start;
 				bucket != peerMap->end && visitedNodes < Raw::kMaxPathMapNodes;
@@ -123,36 +142,36 @@ namespace TunnelPortal::PathStitcher
 					node = node->next)
 				{
 					++visitedNodes;
+					const uint8_t entryDirection = static_cast<uint8_t>(node->key >> 8);
+					// An unknown peer mouth (0xFF) matches no entry direction.
+					const bool lowWordAccepted = automaticPeerLookup
+						? entryDirection == sCustomPeerMouthPathDirection
+						: static_cast<uint16_t>(node->key) == sCustomPeerPathLookupKeyLowWord;
 					if ((node->key & typeMask) == (originalKey & typeMask)
-						&& (automaticPeerLookup
-							|| static_cast<uint16_t>(node->key) == sCustomPeerPathLookupKeyLowWord)
+						&& lowWordAccepted
 						&& PathMapView::HasPoints(node))
 					{
 						const Raw::PathPoint* const peerFirstPoint = PathMapView::FirstPoint(node);
-						float distanceSquared = 0.0f;
+						float laneMismatch = 0.0f;
 						if (sourceLastPoint && peerFirstPoint)
 						{
-							const float dx = peerFirstPoint->x - sourceLastPoint->x;
-							const float dz = peerFirstPoint->z - sourceLastPoint->z;
-							distanceSquared = dx * dx + dz * dz;
+							// The peer path enters from entryDirection, so it
+							// travels the opposite way.
+							laneMismatch = std::fabs(
+								LaneOffset(*peerFirstPoint, static_cast<uint8_t>((entryDirection ^ 2) & 3))
+									- LaneOffset(*sourceLastPoint, selfTravelDirection));
 						}
 
-						const uint8_t entryDirection = static_cast<uint8_t>(node->key >> 8);
-						const bool startsAtPeerMouth =
-							sCustomPeerMouthPathDirection != 0xFF
-								&& entryDirection == sCustomPeerMouthPathDirection;
 						const bool keepsUniqueIndex =
 							(node->key & 0x00FF0000u) == originalUniqueIndex;
-						const uint32_t score =
-							(startsAtPeerMouth ? 2u : 0u) + (keepsUniqueIndex ? 1u : 0u);
 
 						if (!bestNode
-							|| score > bestScore
-							|| (score == bestScore && distanceSquared < bestDistanceSquared))
+							|| (keepsUniqueIndex && !bestKeepsUniqueIndex)
+							|| (keepsUniqueIndex == bestKeepsUniqueIndex && laneMismatch < bestLaneMismatch))
 						{
 							bestNode = node;
-							bestScore = score;
-							bestDistanceSquared = distanceSquared;
+							bestKeepsUniqueIndex = keepsUniqueIndex;
+							bestLaneMismatch = laneMismatch;
 						}
 					}
 				}
@@ -340,6 +359,15 @@ namespace TunnelPortal::PathStitcher
 		sCustomPeerMouthPathDirection = 0xFF;
 		sCustomSelfPathInfo = nullptr;
 		sCustomPeerPathInfo = nullptr;
+		if (sPeerPathUnresolvedKeyCount != 0)
+		{
+			logger.WriteLineFormatted(
+				LogLevel::Error,
+				"Tunnel portal: %u lane path(s) found no matching path at the other portal, so traffic cannot use them. Delete both portals and place them again. (first path key 0x%08X)",
+				sPeerPathUnresolvedKeyCount,
+				sPeerPathUnresolvedOriginalKeys[0]);
+			return false;
+		}
 		return true;
 	}
 
