@@ -35,9 +35,13 @@ import io
 import math
 import os
 import struct
+import subprocess
 import sys
 
 from PIL import Image, ImageDraw
+
+# DXT3 encoder, the same ImageMagick as BAT4Blender in build_ramp.py.
+MAGICK = r'D:\Applications\ImageMagick-7.1.2-Q16-HDRI\magick.exe'
 
 # --- IDs -------------------------------------------------------------------
 
@@ -264,15 +268,37 @@ def exemplar(name, instance):
 
 # --- FSH -------------------------------------------------------------------
 
+def dxt3_blocks(image):
+    """DXT3 blocks of an RGBA image: explicit 4-bit alpha, and the colour
+    blocks of ImageMagick's DXT5 writer with cluster fit. ImageMagick writes no
+    DXT3. Pillow's encoder broke thin railing bars and LED dots into blotches."""
+    w, h = image.size
+    assert w % 4 == 0 and h % 4 == 0, image.size
+    png = io.BytesIO()
+    image.save(png, 'PNG')
+    dds = subprocess.run([MAGICK, 'png:-', '-define', 'dds:compression=dxt5', '-define', 'dds:cluster-fit=true',
+                          '-define', 'dds:weight-by-alpha=true', '-define', 'dds:mipmaps=0', 'dds:-'],
+                         input=png.getvalue(), capture_output=True, check=True).stdout
+    assert dds[:4] == b'DDS ' and dds[84:88] == b'DXT5' and len(dds) == 128 + w * h, (len(dds), w, h)
+    alpha = image.getchannel('A').tobytes()
+    out = bytearray()
+    block = 128   # the blocks after the DDS header, in row order
+    for y in range(0, h, 4):
+        for x in range(0, w, 4):
+            a = [(alpha[(y + j) * w + x + i] + 8) // 17 for j in range(4) for i in range(4)]
+            out += bytes(a[n] | a[n + 1] << 4 for n in range(0, 16, 2))
+            out += dds[block + 8:block + 16]
+            block += 16
+    return bytes(out)
+
+
 def fsh(image, dxt3=False):
     """One bitmap, no mipmaps, directory G264: 32-bit A8R8G8B8 (record 0x7D),
     or DXT3 (record 0x61) as the NAM's BAT textures."""
     image = image.convert('RGBA')
     w, h = image.size
     if dxt3:
-        dds = io.BytesIO()
-        image.save(dds, 'DDS', pixel_format='DXT3')
-        pixels = dds.getvalue()[128:]   # the blocks after the DDS header
+        pixels = dxt3_blocks(image)
     else:
         pixels = image.tobytes('raw', 'BGRA')
     # Block size 0 (no attachments), as nam-mbcw-extension's proven writer.
