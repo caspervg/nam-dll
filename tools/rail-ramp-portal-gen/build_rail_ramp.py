@@ -92,6 +92,8 @@ LOOKS = {
 STRUT_CLEARANCE = 6.0    # free height under a strut: train and overhead line
 PILASTER_SPACING = 6.0
 LAMP_SPACING = 8.0       # between TL fittings along the track
+# Game scale at zoom 5 HD: a 16 m tile is 256 px wide on screen.
+Z5_HD_PX_PER_M = 256 / (16 * 2 ** 0.5)
 LAMP_POWER = 20.0        # W of the night light of one fitting
 
 
@@ -860,7 +862,7 @@ def _render_views(scene, name, out_dir, size, views):
             # SC4 zoom 5: pitch 45 degrees, rotation 0 looks from the south-east.
             azimuth = math.radians(45 + 90 * int(view[3]))
             cam_data.type = 'ORTHO'
-            cam_data.ortho_scale = 2.0 * END
+            cam_data.ortho_scale = size / Z5_HD_PX_PER_M
             cam.location = (dist * math.cos(pitch) * math.sin(azimuth), -dist * math.cos(pitch) * math.cos(azimuth),
                             dist * math.sin(pitch) + FLOOR / 2)
             cam.rotation_euler = (math.pi / 2 - pitch, 0.0, azimuth)
