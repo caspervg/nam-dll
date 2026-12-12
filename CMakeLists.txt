@@ -21,19 +21,24 @@ endif()
 set(NAM_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 
 set(NAM_SOURCES
+    src/BridgePatches.cpp
     src/Check4GBPatch.cpp
     src/CommuteLoop.cpp
     src/DirtRoadAccess.cpp
+    src/DirtRoadRegionalTransportMap.cpp
     src/FlexPieces.cpp
     src/Logger.cpp
     src/NAMDllDirector.cpp
     src/NetworkSlopes.cpp
     src/Patching.cpp
+    src/PathJumping.cpp
     src/RuleEquivalence.cpp
     src/Rul2Engine.cpp
     src/SC4VersionDetection.cpp
     src/Settings.cpp
     src/TransitAccess.cpp
+    src/TransitNetworkMapping.cpp
+    src/TransportMenuPatch.cpp
     src/TunnelPortalTool.cpp
     src/tunnelportal/Debug.cpp
     src/tunnelportal/DiagonalTunnels.cpp

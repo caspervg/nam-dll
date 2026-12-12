@@ -54,6 +54,11 @@
 #include "TransitAccess.h"
 #include "TunnelPortalTool.h"
 #include "SC4UI.h"
+#include "DirtRoadRegionalTransportMap.h"
+#include "PathJumping.h"
+#include "TransitNetworkMapping.h"
+#include "TransportMenuPatch.h"
+#include "BridgePatches.h"
 
 static constexpr uint32_t kNAMDllDirectorID = 0x4AC2AEFF;
 
@@ -196,6 +201,13 @@ noMatchingTunnelNetwork:
 		InstallWhen(settings.enableFlexPuzzlePiecePatch, "FLEX Puzzle Piece RUL0 patch", FlexPieces::Install);
 		InstallWhen(settings.enableCommuteLoopPatch, "Eternal Commute Loop patch", CommuteLoop::Install);
 		InstallWhen(settings.enableDirtRoadAccessPatch, "DirtRoad/RHW Access patch", DirtRoadAccess::Install);
+		InstallWhen(settings.enableVerticalPathSeparationPatch, "Vertical Path Separation patch", PathJumping::Install);
+		InstallWhen(settings.enableDualNetworkTransitPatch, "Dual Network Transit patch", TransitNetworkMapping::Install);
+		InstallWhen(settings.enableTransportMenuPatch, "Transport Menu (Seaport/Airport) patch", TransportMenuPatch::Install);
+		InstallWhen(settings.enableBridgeShoreAbutmentPatch, "Bridge Shore Abutment patch", BridgePatches::InstallShoreAbutmentPatch);
+		InstallWhen(settings.enableBridgeFarAbutmentClearancePatch, "Bridge Far Abutment Clearance patch", BridgePatches::InstallFarAbutmentClearancePatch);
+		InstallWhen(settings.enableParallelBridgesPatch, "Parallel Bridges patch (experimental)", BridgePatches::InstallParallelBridgesPatch);
+		InstallWhen(settings.enableDirtRoadRegionalTransportMapPatch, "DirtRoad/RHW Regional Transport Map patch", DirtRoadRegionalTransportMap::Install);
 		InstallWhen(settings.enableTransitAccessPatch, "Transit Access patch", TransitAccess::Install);
 		InstallWhen(
 			settings.enableExperimentalTunnelPortalTool || settings.enableExperimentalDiagonalTunnels,

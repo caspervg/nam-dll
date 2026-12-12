@@ -34,4 +34,5 @@ namespace Patching
 	void InstallHook(uint32_t address, void (*pfnFunc)(void));
 	void InstallInlineHook(InlineHook& hook);
 	void UninstallInlineHook(InlineHook& hook);
+	void InstallCallHook(uint32_t address, void (*pfnFunc)(void));
 }

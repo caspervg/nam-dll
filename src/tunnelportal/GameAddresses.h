@@ -250,7 +250,7 @@ namespace TunnelPortal::Game
 		// cSC4NetworkTool::IdentifyTunnelCells (0x00639490), after
 		// "lea eax,[esp+0x48]; push eax; mov ecx,esi". The callee (and
 		// FindTunnelEnd, 0x00638770) only considers steps below
-		// numStraightSteps, so the 45 degree part of a drag never gets a
+		// straightStepCount, so the 45 degree part of a drag never gets a
 		// tunnel. Redirected to detect tunnels there too.
 		constexpr uint32_t kPlaceNetworkIdentifyTunnelCellsCall = 0x0063b977;
 		constexpr uint32_t kPlaceNetworkIdentifyTunnelCellsCallRel = 0xFFFFDB14;

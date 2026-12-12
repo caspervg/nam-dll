@@ -122,8 +122,8 @@ namespace TunnelPortal::DiagonalTunnels
 		{
 			return step >= 0
 				&& static_cast<size_t>(step) < tool->draggedSteps.size()
-				&& tool->draggedSteps[step].firstDraggedCellsIndex <= tool->draggedSteps[step].lastDraggedCellsIndex
-				&& tool->draggedSteps[step].lastDraggedCellsIndex < tool->draggedCells.size();
+				&& tool->draggedSteps[step].firstCellIndex <= tool->draggedSteps[step].lastCellIndex
+				&& tool->draggedSteps[step].lastCellIndex < tool->draggedCells.size();
 		}
 
 		// Native InsertTunnelPieces' test: the first cells of the two portal
@@ -135,8 +135,8 @@ namespace TunnelPortal::DiagonalTunnels
 				return true;  // leave anything unexpected to the native code
 			}
 
-			const DraggedCell start = tool->draggedCells[tool->draggedSteps[tunnel.startStep].firstDraggedCellsIndex];
-			const DraggedCell end = tool->draggedCells[tool->draggedSteps[tunnel.endStep].firstDraggedCellsIndex];
+			const DraggedCell start = tool->draggedCells[tool->draggedSteps[tunnel.startStep].firstCellIndex];
+			const DraggedCell end = tool->draggedCells[tool->draggedSteps[tunnel.endStep].firstCellIndex];
 			return start.x == end.x || start.y == end.y;
 		}
 
@@ -171,9 +171,9 @@ namespace TunnelPortal::DiagonalTunnels
 			uint32_t matches = 0;
 			uint32_t portalCellIndex = 0;
 			uint8_t surfaceDirection = 0;
-			for (uint32_t c = portal.firstDraggedCellsIndex; c <= portal.lastDraggedCellsIndex; ++c)
+			for (uint32_t c = portal.firstCellIndex; c <= portal.lastCellIndex; ++c)
 			{
-				for (uint32_t o = outside.firstDraggedCellsIndex; o <= outside.lastDraggedCellsIndex; ++o)
+				for (uint32_t o = outside.firstCellIndex; o <= outside.lastCellIndex; ++o)
 				{
 					uint8_t direction = 0;
 					if (TryGetAdjacentDirection(tool->draggedCells[c], tool->draggedCells[o], direction))
@@ -190,14 +190,14 @@ namespace TunnelPortal::DiagonalTunnels
 				logger.WriteLineFormatted(
 					LogLevel::Error,
 					"DiagonalTunnels: portal step %d (cells %u..%u) touches the surface step %d %u times; exactly one is required.",
-					portalStep, portal.firstDraggedCellsIndex, portal.lastDraggedCellsIndex, outsideStep, matches);
+					portalStep, portal.firstCellIndex, portal.lastCellIndex, outsideStep, matches);
 				return false;
 			}
 
 			const DraggedCell portalCell = tool->draggedCells[portalCellIndex];
 			uint32_t mouthMatches = 0;
 			uint8_t mouthDirection = 0;
-			for (uint32_t c = portal.firstDraggedCellsIndex; c <= portal.lastDraggedCellsIndex; ++c)
+			for (uint32_t c = portal.firstCellIndex; c <= portal.lastCellIndex; ++c)
 			{
 				uint8_t direction = 0;
 				if (c != portalCellIndex && TryGetAdjacentDirection(portalCell, tool->draggedCells[c], direction))
@@ -210,7 +210,7 @@ namespace TunnelPortal::DiagonalTunnels
 			if (mouthMatches == 0)
 			{
 				const tDraggedStep inside = tool->draggedSteps[insideStep];
-				for (uint32_t c = inside.firstDraggedCellsIndex; c <= inside.lastDraggedCellsIndex; ++c)
+				for (uint32_t c = inside.firstCellIndex; c <= inside.lastCellIndex; ++c)
 				{
 					uint8_t direction = 0;
 					if (TryGetAdjacentDirection(portalCell, tool->draggedCells[c], direction))
@@ -525,7 +525,7 @@ namespace TunnelPortal::DiagonalTunnels
 		//
 		// Port of cSC4NetworkTool::IdentifyTunnelCells (Win 0x00639490, Mac
 		// 0x004cc4ee) and FindTunnelEnd (Win 0x00638770, Mac 0x004cba96) with two
-		// changes: steps past numStraightSteps are considered, using the
+		// changes: steps past straightStepCount are considered, using the
 		// diagonal part's cross-section, and slope tests use each step's real
 		// horizontal length (cellSize, or cellSize * sqrt(2) on the diagonal)
 		// instead of cellSize. For a straight drag the result is identical to
@@ -536,7 +536,7 @@ namespace TunnelPortal::DiagonalTunnels
 
 		bool IsDiagonalStep(const cSC4NetworkTool* tool, int32_t step)
 		{
-			return step >= tool->numStraightSteps;
+			return step >= tool->straightStepCount;
 		}
 
 		int32_t StepDirection(const cSC4NetworkTool* tool, int32_t step)
@@ -554,8 +554,8 @@ namespace TunnelPortal::DiagonalTunnels
 		float StepHeight(const cSC4NetworkTool* tool, int32_t step, int32_t direction)
 		{
 			const tDraggedStep draggedStep = tool->draggedSteps[step];
-			const DraggedCell first = tool->draggedCells[draggedStep.firstDraggedCellsIndex];
-			const DraggedCell last = tool->draggedCells[draggedStep.lastDraggedCellsIndex];
+			const DraggedCell first = tool->draggedCells[draggedStep.firstCellIndex];
+			const DraggedCell last = tool->draggedCells[draggedStep.lastCellIndex];
 			const int32_t firstVertex = static_cast<int32_t>(first.y * tool->numVerticesX + first.x);
 			const int32_t lastVertex = static_cast<int32_t>(last.y * tool->numVerticesX + last.x);
 			const int32_t offset1 = tool->crossSectionVertexOffset1[direction];
@@ -571,7 +571,7 @@ namespace TunnelPortal::DiagonalTunnels
 		bool StepHasWater(const cSC4NetworkTool* tool, int32_t step)
 		{
 			const tDraggedStep draggedStep = tool->draggedSteps[step];
-			for (uint32_t c = draggedStep.firstDraggedCellsIndex; c <= draggedStep.lastDraggedCellsIndex; ++c)
+			for (uint32_t c = draggedStep.firstCellIndex; c <= draggedStep.lastCellIndex; ++c)
 			{
 				const DraggedCell cell = tool->draggedCells[c];
 				if (tool->terrain->CellHasWater(cell.x, cell.y))
@@ -595,7 +595,7 @@ namespace TunnelPortal::DiagonalTunnels
 			float length = 0.0f;
 			float endLength = 0.0f;
 
-			for (int32_t step = tunnel.startStep + 1; step < tool->numPlaceableSteps - 1; ++step)
+			for (int32_t step = tunnel.startStep + 1; step < tool->validStepCount - 1; ++step)
 			{
 				if (tool->draggedSteps[step].stepType != 0 || StepHasWater(tool, step))
 				{
@@ -656,7 +656,7 @@ namespace TunnelPortal::DiagonalTunnels
 					LogLevel::Debug,
 					"DiagonalTunnels: detecting tunnels over %d steps (straight %d dir %d, diagonal dir %d), start slope %.1f deg, max tunnel slope %.1f deg, model height %.1f.",
 					stepCount,
-					tool->numStraightSteps,
+					tool->straightStepCount,
 					tool->straightDragDirection,
 					tool->diagonalDragDirection,
 					tool->minTerrainSlopeForTunnelStart * kDegreesPerRadian,
@@ -712,7 +712,7 @@ namespace TunnelPortal::DiagonalTunnels
 		void __fastcall Hook_IdentifyTunnelCells(cSC4NetworkTool* tool, void*, int32_t& numSteps)
 		{
 			if (tool->networkType == cISC4NetworkOccupant::Road
-				&& tool->numStraightSteps < tool->numDraggedSteps)
+				&& tool->straightStepCount < tool->totalStepCount)
 			{
 				IdentifyTunnelCellsOverWholeDrag(tool, numSteps);
 			}
@@ -758,7 +758,7 @@ namespace TunnelPortal::DiagonalTunnels
 			// the earlier placement stages.
 			for (tTunnel* tunnel = firstDiagonal; tunnel != tool->tunnels.end(); ++tunnel)
 			{
-				if (tunnel->endStep < tool->numPlaceableSteps)
+				if (tunnel->endStep < tool->validStepCount)
 				{
 					PlaceDiagonalTunnel(tool, *tunnel, networkType);
 				}

@@ -1175,12 +1175,12 @@ the same step (north). The code resolves this from orthogonal adjacency, not
 from edge flags, and falls back to the next step when a step has one cell.
 
 `NetworkStubs.h` now declares the pieces involved: `tDraggedStep` as
-`{firstDraggedCellsIndex, lastDraggedCellsIndex, stepType}` (inclusive range;
+`{firstCellIndex, lastCellIndex, stepType}` (inclusive range;
 step types `2` portal, `3` hidden), `tTunnel` as `{startHeight, endHeight,
 startStep, endStep}`, and on `cSC4NetworkTool`: `isPlacing` (`+0x50`, formerly
 the unused `placeById`; it is PlaceNetwork's first argument and
 `InsertTunnelPieces` takes its preview branch when it is false),
-`numPlaceableSteps` (`+0x78`), `tunnels` (`+0xe4`), the three tunnel vectors
+`validStepCount` (`+0x78`), `tunnels` (`+0xe4`), the three tunnel vectors
 (`+0x2e4`), and `InsertTunnelPiece`/`InsertTunnelPieces` methods.
 `cSC4NetworkCellInfo::isTunnelEndpoint` is byte `+0x51`.
 
@@ -1196,7 +1196,7 @@ redirects. The original stays callable as
   original unchanged.
 - Otherwise the `tunnels` vector is stably partitioned (orthogonal first), the
   original handles all orthogonal tunnels and stops at the first diagonal, we
-  place the diagonal ones (skipping `endStep >= numPlaceableSteps` as native
+  place the diagonal ones (skipping `endStep >= validStepCount` as native
   does), then the drag's own order is restored.
 - Diagonal ends are placed inside the drag's own placement context: mark the
   cell (`0x80000`, `isTunnelEndpoint`), swap the diagonal exemplar into
@@ -1280,10 +1280,10 @@ The first build placed nothing: the `InsertTunnelPieces` hook never saw a
 diagonal record. `cSC4NetworkTool::DrawNetworkLine` (Mac `0x004cdd0a`) calls
 `BreakIntoStraightAndDiagSegments` (Mac `0x004cb7d4`), which splits a drag into
 a straight part followed by a 45 degree part and writes
-`numDraggedSteps` (`+0x70`), `numStraightSteps` (`+0x74` = `|dx - dz|`),
+`totalStepCount` (`+0x70`), `straightStepCount` (`+0x74` = `|dx - dz|`),
 `straightDragDirection` (`+0x7c`) and `diagonalDragDirection` (`+0x80`, odd).
-Both `IdentifyTunnelCells` and `FindTunnelEnd` stop at `numStraightSteps`, so a
-pure diagonal drag (`numStraightSteps == 0`) never gets a tunnel and the road
+Both `IdentifyTunnelCells` and `FindTunnelEnd` stop at `straightStepCount`, so a
+pure diagonal drag (`straightStepCount == 0`) never gets a tunnel and the road
 is graded through the hill instead.
 
 PlaceNetwork's only call to `IdentifyTunnelCells` (`0x0063b977`) is now

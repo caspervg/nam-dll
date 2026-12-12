@@ -12,6 +12,13 @@ Settings::Settings() :
 	enableFlexPuzzlePiecePatch(true),
 	enableCommuteLoopPatch(true),
 	enableDirtRoadAccessPatch(true),
+	enableVerticalPathSeparationPatch(true),
+	enableDualNetworkTransitPatch(false),
+	enableTransportMenuPatch(true),
+	enableBridgeShoreAbutmentPatch(true),
+	enableBridgeFarAbutmentClearancePatch(true),
+	enableParallelBridgesPatch(false),
+	enableDirtRoadRegionalTransportMapPatch(true),
 	enableTransitAccessPatch(true),
 	enableKeyboardShortcuts(true),
 	enableExperimentalTunnelPortalTool(false),
@@ -37,6 +44,13 @@ void Settings::Load(std::filesystem::path settingsFilePath)
 			readBoolProp("EnableFlexPuzzlePiecePatch", enableFlexPuzzlePiecePatch);
 			readBoolProp("EnableCommuteLoopPatch", enableCommuteLoopPatch);
 			readBoolProp("EnableDirtRoadAccessPatch", enableDirtRoadAccessPatch);
+			readBoolProp("EnableVerticalPathSeparationPatch", enableVerticalPathSeparationPatch);
+			readBoolProp("EnableDualNetworkTransitPatch", enableDualNetworkTransitPatch);
+			readBoolProp("EnableTransportMenuPatch", enableTransportMenuPatch);
+			readBoolProp("EnableBridgeShoreAbutmentPatch", enableBridgeShoreAbutmentPatch);
+			readBoolProp("EnableBridgeFarAbutmentClearancePatch", enableBridgeFarAbutmentClearancePatch);
+			readBoolProp("EnableParallelBridgesPatch", enableParallelBridgesPatch);
+			readBoolProp("EnableDirtRoadRegionalTransportMapPatch", enableDirtRoadRegionalTransportMapPatch);
 			readBoolProp("EnableTransitAccessPatch", enableTransitAccessPatch);
 			readBoolProp("EnableExperimentalTunnelPortalTool", enableExperimentalTunnelPortalTool);
 			readBoolProp("EnableExperimentalDiagonalTunnels", enableExperimentalDiagonalTunnels);

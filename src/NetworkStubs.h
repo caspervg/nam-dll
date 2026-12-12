@@ -7,6 +7,7 @@
 #include "RotFlip.h"
 #include "SC4Rect.h"
 #include "cISC4City.h"
+#include "cS3DVector3.h"
 
 class cISTETerrain;
 
@@ -96,8 +97,8 @@ class cSC4NetworkTool
 		// drag axis. On a 45 degree drag a step holds both cells of the zigzag.
 		struct tDraggedStep
 		{
-			uint32_t firstDraggedCellsIndex;
-			uint32_t lastDraggedCellsIndex;
+			uint32_t firstCellIndex;  // into draggedCells
+			uint32_t lastCellIndex;  // into draggedCells, inclusive
 			uint32_t stepType;  // 0: regular/non-immovable, 1: bridge, 2: tunnel portal, 3: hidden tunnel
 		};
 		static_assert(sizeof(tDraggedStep) == 0xc);
@@ -203,9 +204,9 @@ class cSC4NetworkTool
 		// BreakIntoStraightAndDiagSegments splits a drag into a straight part
 		// followed by a 45 degree part. Natively, IdentifyTunnelCells and
 		// FindTunnelEnd only look for tunnels in the straight part.
-		int32_t numDraggedSteps;
-		int32_t numStraightSteps;  // |dx - dz| steps; 0 for a pure diagonal drag
-		int32_t numPlaceableSteps;  // steps that passed every PlaceNetwork stage so far
+		int32_t totalStepCount;
+		int32_t straightStepCount;  // |dx - dz| steps; 0 for a pure diagonal drag
+		int32_t validStepCount;  // steps that passed every PlaceNetwork stage so far
 		// Directions index the cross-section tables: 0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE.
 		int32_t straightDragDirection;
 		int32_t diagonalDragDirection;
@@ -249,9 +250,9 @@ static_assert(offsetof(cSC4NetworkTool, networkWorldCache) == 0x1c);
 static_assert(offsetof(cSC4NetworkTool, terrain) == 0x44);
 static_assert(offsetof(cSC4NetworkTool, isPlacing) == 0x50);
 static_assert(offsetof(cSC4NetworkTool, draggedSteps) == 0x54);
-static_assert(offsetof(cSC4NetworkTool, numDraggedSteps) == 0x70);
-static_assert(offsetof(cSC4NetworkTool, numPlaceableSteps) == 0x78);
-static_assert(offsetof(cSC4NetworkTool, numStraightSteps) == 0x74);
+static_assert(offsetof(cSC4NetworkTool, totalStepCount) == 0x70);
+static_assert(offsetof(cSC4NetworkTool, validStepCount) == 0x78);
+static_assert(offsetof(cSC4NetworkTool, straightStepCount) == 0x74);
 static_assert(offsetof(cSC4NetworkTool, straightDragDirection) == 0x7c);
 static_assert(offsetof(cSC4NetworkTool, diagonalDragDirection) == 0x80);
 static_assert(offsetof(cSC4NetworkTool, solvedCells) == 0x98);
@@ -326,7 +327,6 @@ namespace nSC4Networks
 		uint8_t RESERVED[3];
 		SC4Vector<SC4Point<int32_t>> staticCells;
 		SC4Vector<cIntCheckCell> checkCells;
-		uint8_t RESERVED[0x68 - 0x64];
 		SC4HashMap<uint8_t, CheckType> checkTypes;
 		uint8_t RESERVED[0x9c - 0x78];
 		SC4Vector<uint8_t> constraints;  // for slopes of static cells
@@ -338,7 +338,6 @@ namespace nSC4Networks
 		uint32_t autoTileGridWidth;
 		uint32_t autoTileBase;
 		uint32_t autoPathBase;
-		uint8_t RESERVED[0xd4 - 0xd0];
 		SC4HashMap<AutoTileIndex, cTileDef> tileDefs;
 		uint32_t networkFlags;
 		uint8_t oneWayDir;
@@ -353,11 +352,25 @@ namespace nSC4Networks
 	static_assert(sizeof(cIntRule) == 0xfc);
 }
 
+class cSC4TrafficSimulator
+{
+	struct TunnelInfo {
+		uint8_t RESERVED[0x2c];
+		// size unconfirmed
+	};
+
+	public:
+		uint8_t RESERVED[0xc8];
+		SC4HashMap<uint16_t, TunnelInfo> tunnelInfos;
+		// rest unknown, much missing
+};
+static_assert(offsetof(cSC4TrafficSimulator, tunnelInfos) == 0xc8);
+
 class cSC4PathFinder
 {
 	public:
 		uint8_t RESERVED[0xc];
-		cISC4TrafficSimulator* trafficSimulator;
+		cSC4TrafficSimulator* trafficSimulator;
 		uint8_t RESERVED[0x18 - 0x10];
 		SC4Rect<int32_t> rect1;  // starting point
 		SC4Rect<int32_t> rect2;  // nearest standard destination
@@ -371,3 +384,73 @@ class cSC4PathFinder
 		// rest unknown, much missing
 };
 static_assert(offsetof(cSC4PathFinder, cityCellCount) == 0xb8);
+
+enum class TransitNetwork : uint32_t {
+	Pedestrian = 0,
+	Car = 1,
+	Train = 2,
+	Subway = 3,
+	Lightrail = 4,
+	Monorail = 5,
+};
+
+// TODO move to gzcom-dll
+namespace cISC4PathInfo
+{
+	enum class tPathType : uint32_t {
+		Car = 1,
+		Sim = 2,
+		Train = 3,
+		Subway = 4,
+		// 5 = unknown/unused
+		Lightrail = 6,
+		Monorail = 7,
+	};
+
+	struct tPath
+	{
+		SC4Vector<cS3DVector3> coords;
+		float length;
+	};
+}
+
+class cSC4PathInfo
+{
+	public:
+
+		void* vtable;
+		uint8_t RESERVED[0x1c - 0x4];
+		SC4HashMap<uint32_t, cISC4PathInfo::tPath> pathMap;
+		// rest unknown
+
+		typedef void (__thiscall* pfn_GetPathsNearEndPoint)(
+				cSC4PathInfo* pThis,
+				SC4Vector<uint32_t> &buffer,  // TODO or SC4Vector<pair<uint32_t, cISC4PathInfo::tPath>> ?
+				cISC4PathInfo::tPathType pathType,
+				cS3DVector3 const &point,
+				uint8_t entrySide,
+				uint8_t exitSide,
+				float tolerance);
+		static inline pfn_GetPathsNearEndPoint GetPathsNearEndPoint = reinterpret_cast<pfn_GetPathsNearEndPoint>(0x53e350);
+};
+static_assert(offsetof(cSC4PathInfo, pathMap) == 0x1c);
+
+struct TrafficSimCellConnections  // real name unknown
+{
+	uint16_t entryExitConnectionsPerTravelType[9];  // entry * 4 + exit (4×4 bits encoding valid entry/exit combos)
+	uint16_t exitTravelTypePerSidePerEntryTravelType[9];  // 4×4 bits (for each exit side, a 4-bit number defining corresponding exit travel type (for transit switches?))
+	uint16_t priorCarConnectionsPerEntrySide[4];  // exit * 4 + 'previous cell entry' (car only: for each entry/exit, encodes valid entries to prior adjacent cells (to avoid height level jumping))
+	uint8_t wormholeFlags;  // 2^0=subway station, 2^1=tunnel, 2^2=ferry
+	uint8_t RESERVED;
+};
+static_assert(sizeof(TrafficSimCellConnections) == 0x2e);
+
+struct TravelTypeAttr  // real name unknown
+{
+	uint32_t RESERVED;
+	float RESERVED;
+	float RESERVED;
+	uint32_t networkFlags;
+	cISC4PathInfo::tPathType pathType;
+};
+static_assert(sizeof(TravelTypeAttr) == 0x14);

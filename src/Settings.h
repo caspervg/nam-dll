@@ -16,6 +16,13 @@ public:
 	bool enableFlexPuzzlePiecePatch;
 	bool enableCommuteLoopPatch;
 	bool enableDirtRoadAccessPatch;
+	bool enableVerticalPathSeparationPatch;
+	bool enableDualNetworkTransitPatch;
+	bool enableTransportMenuPatch;
+	bool enableBridgeShoreAbutmentPatch;
+	bool enableBridgeFarAbutmentClearancePatch;
+	bool enableParallelBridgesPatch;
+	bool enableDirtRoadRegionalTransportMapPatch;
 	bool enableTransitAccessPatch;
 	bool enableKeyboardShortcuts;
 	bool enableExperimentalTunnelPortalTool;
