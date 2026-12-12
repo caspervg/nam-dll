@@ -184,7 +184,10 @@ def chunk(tag, body):
     return tag + struct.pack('<I', len(body) + 8) + body
 
 
-def s3d(meshes, name):
+def s3d(meshes, name, flags=0xA3, blend=(1, 0), filters=(1, 1)):
+    """blend is (source, destination). A BAT night model uses (8, 1),
+    DestColor and One, with flags 0x23 (no depth writes). filters (0, 0) is
+    Nearest, as BAT models use."""
     vert = struct.pack('<I', len(meshes))
     indx = struct.pack('<I', len(meshes))
     prim = struct.pack('<I', len(meshes))
@@ -197,13 +200,13 @@ def s3d(meshes, name):
         indx += struct.pack('<HHH', 0, 2, len(mesh.indices))
         indx += struct.pack('<%dH' % len(mesh.indices), *mesh.indices)
         prim += struct.pack('<HIII', 1, 0, 0, len(mesh.indices))
-        # Flags 0xA3: alpha test, depth test, texturing, depth writes. No
-        # backface culling, so the closed shapes need no winding discipline.
-        # Native portal uses 0xAB (with culling).
+        # Flags 0xA3: alpha test 0x01, depth test 0x02, texturing 0x20, depth
+        # writes 0x80. No backface culling (0x08), so the closed shapes need no
+        # winding discipline. Native portal uses 0xAB (with culling).
         mat_name = ('%08X_%s_%d' % (mesh.texture, name, i)).encode() + b'\0'
-        mats += struct.pack('<IBBBBHIBB', 0xA3, 4, 3, 1, 0, 0x7FFF, 0, 0, 1)
+        mats += struct.pack('<IBBBBHIBB', flags, 4, 3, blend[0], blend[1], 0x7FFF, 0, 0, 1)
         # Wrap 3/3 (repeat) as the native portal; the walls tile their UVs.
-        mats += struct.pack('<IBBBBHHB', mesh.texture, 3, 3, 1, 1, 0, 0, len(mat_name)) + mat_name
+        mats += struct.pack('<IBBBBHHB', mesh.texture, 3, 3, filters[0], filters[1], 0, 0, len(mat_name)) + mat_name
         group_name = ('%s_%d' % (name, i)).encode() + b'\0'
         anim_groups += struct.pack('<BB', len(group_name), 0) + group_name
         anim_groups += struct.pack('<HHHH', i, i, i, i)
@@ -261,13 +264,19 @@ def exemplar(name, instance):
 
 # --- FSH -------------------------------------------------------------------
 
-def fsh(image):
-    """One 32-bit A8R8G8B8 bitmap (record 0x7D), no mipmaps, directory G264."""
+def fsh(image, dxt3=False):
+    """One bitmap, no mipmaps, directory G264: 32-bit A8R8G8B8 (record 0x7D),
+    or DXT3 (record 0x61) as the NAM's BAT textures."""
     image = image.convert('RGBA')
     w, h = image.size
-    pixels = image.tobytes('raw', 'BGRA')
+    if dxt3:
+        dds = io.BytesIO()
+        image.save(dds, 'DDS', pixel_format='DXT3')
+        pixels = dds.getvalue()[128:]   # the blocks after the DDS header
+    else:
+        pixels = image.tobytes('raw', 'BGRA')
     # Block size 0 (no attachments), as nam-mbcw-extension's proven writer.
-    record = struct.pack('<I', 0x7D)
+    record = struct.pack('<I', 0x61 if dxt3 else 0x7D)
     record += struct.pack('<HHHHHH', w, h, 0, 0, 0, 0) + pixels
     header_size = 16 + 8
     body = struct.pack('<4sI', b'0000', header_size) + record

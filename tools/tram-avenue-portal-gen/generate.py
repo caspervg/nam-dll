@@ -63,7 +63,8 @@ def sc4paths(paths):
     for name, kind, cls, entry, exit_, points in paths:
         lines += ['-- %s_%d_%d' % (name, entry, exit_), str(kind), str(cls), str(entry), str(exit_), '0',
                   str(len(points))]
-        lines += ['%s,%s,0.0' % (float(x), float(y)) for x, y in points]
+        # A point is (x, y) on the ground, or (x, y, height).
+        lines += ['%s,%s,%s' % (float(p[0]), float(p[1]), float(p[2] if len(p) > 2 else 0.0)) for p in points]
     return ('\r\n'.join(lines) + '\r\n').encode('ascii')
 
 
@@ -84,28 +85,32 @@ def load_mesh(mirror, rotation):
     return mesh
 
 
-def portal_exemplar(name, instance):
+def portal_exemplar(name, instance, model=None, heights=(0.0, MOUTH_HEIGHT)):
     """As the native Avenue portal exemplar. A single RKT0 model did not draw in game."""
     props = [
         base.prop_uint32(0x00000010, [0x0000000B]),
         base.prop_string(0x00000020, name),
-        base.prop_uint32(0x27812821, [base.T_S3D, base.G_MODELS, instance]),   # ResourceKeyType1
-        base.prop_float_multi(0x4835C6A5, [-8.0, 8.0, -8.0, 8.0, 0.0, MOUTH_HEIGHT]),  # BoundingBox
+        base.prop_uint32(0x27812821, [base.T_S3D, base.G_MODELS, model or instance]),   # ResourceKeyType1
+        base.prop_float_multi(0x4835C6A5, [-8.0, 8.0, -8.0, 8.0, *heights]),  # BoundingBox
         base.prop_uint32(0x6A845768, [1]),                                    # ModelIsPrelit
     ]
     return b'EQZB1###' + struct.pack('<IIII', 0, 0, 0, len(props)) + b''.join(props)
 
 
-def style_exemplar():
+def style_exemplar(name='Tram in Avenue', halves=(LEFT, RIGHT), mouth_height=MOUTH_HEIGHT, approaches=None):
+    """approaches: the approach pieces of each half, nearest to the portal first."""
     props = [
-        base.prop_string(0x00000020, 'Tram in Avenue'),
+        base.prop_string(0x00000020, name),
         base.prop_uint32(0x4A7B6E41, [2]),                # Schema Version
         base.prop_uint32(0x4A7B6E42, [NETWORK_AVENUE]),
         base.prop_uint32(0x4A7B6E43, [2]),                # Portal Tile Count
-        base.prop_uint32(0x4A7B6E44, [LEFT]),
-        base.prop_uint32(0x4A7B6E45, [RIGHT]),
-        struct.pack('<IHHBf', 0x4A7B6E48, 0x0900, 0x0000, 0, MOUTH_HEIGHT),
+        base.prop_uint32(0x4A7B6E44, [halves[0]]),
+        base.prop_uint32(0x4A7B6E45, [halves[1]]),
+        struct.pack('<IHHBf', 0x4A7B6E48, 0x0900, 0x0000, 0, mouth_height),
     ]
+    if approaches:
+        props.append(base.prop_uint32(0x4A7B6E4A, list(approaches[0])))   # Approach Exemplars
+        props.append(base.prop_uint32(0x4A7B6E4B, list(approaches[1])))   # Approach Exemplars 1
     return b'EQZB1###' + struct.pack('<IIII', 0, 0, 0, len(props)) + b''.join(props)
 
 

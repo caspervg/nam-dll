@@ -21,6 +21,7 @@
 #include "tunnelportal/DiagonalTunnels.h"
 #include "tunnelportal/GameAccess.h"
 #include "tunnelportal/PathStitcher.h"
+#include "tunnelportal/PieceInserter.h"
 #include "tunnelportal/RouteEdgeFixes.h"
 #include "tunnelportal/SavedTunnelScanner.h"
 #include "tunnelportal/TerrainPinning.h"
@@ -32,6 +33,7 @@ namespace
 	namespace GameAccess = TunnelPortal::GameAccess;
 	namespace RouteEdgeFixes = TunnelPortal::RouteEdgeFixes;
 	namespace PathStitcher = TunnelPortal::PathStitcher;
+	namespace PieceInserter = TunnelPortal::PieceInserter;
 	namespace SavedTunnelScanner = TunnelPortal::SavedTunnelScanner;
 	namespace TerrainPinning = TunnelPortal::TerrainPinning;
 }
@@ -42,6 +44,7 @@ void TunnelPortalTool::Install()
 	SavedTunnelScanner::InstallRescanCallback();
 	RouteEdgeFixes::InstallHooks();
 	TerrainPinning::InstallHooks();
+	PieceInserter::InstallHooks();
 }
 
 void TunnelPortalTool::InstallDiagonalTunnels()

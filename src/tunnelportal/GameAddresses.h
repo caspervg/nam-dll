@@ -2,6 +2,7 @@
 
 #include "NetworkStubs.h"
 #include "cIGZUnknown.h"
+#include "cISC4NetworkLotManager.h"
 #include "cISC4NetworkOccupant.h"
 #include "cISC4TrafficSimulator.h"
 
@@ -63,6 +64,28 @@ namespace TunnelPortal::Game
 		void* occupantList);
 	inline const pfn_InsertNetworkOccupant InsertNetworkOccupant =
 		reinterpret_cast<pfn_InsertNetworkOccupant>(0x006278a0);
+
+	// cSC4NetworkLotManager::UpdateLot
+	// Gives a usable occupant its T21 lot and props. The game never calls it
+	// for an Avenue occupant with a Light Rail, Monorail, Highway or tunnel
+	// flag: UpdateRoadStyle (0x0060f510) returns first on mask 0x40280304.
+	using pfn_UpdateNetworkLot = void (__thiscall*)(
+		cISC4NetworkLotManager* lotManager,
+		cISC4NetworkOccupant* occupant,
+		uint32_t x,
+		uint32_t z,
+		int32_t zoneType,
+		int32_t wealthType);
+	inline const pfn_UpdateNetworkLot UpdateNetworkLot =
+		reinterpret_cast<pfn_UpdateNetworkLot>(0x0060e2d0);
+
+	// cSC4NetworkLotManager::DoNetworkOccupantRemoved
+	// Deletes the T21 lot and all props of the occupant's cell.
+	using pfn_DoNetworkOccupantRemoved = void (__thiscall*)(
+		cISC4NetworkLotManager* lotManager,
+		cISC4NetworkOccupant* occupant);
+	inline const pfn_DoNetworkOccupantRemoved DoNetworkOccupantRemoved =
+		reinterpret_cast<pfn_DoNetworkOccupantRemoved>(0x0060d8b0);
 
 	// cSC4NetworkTunnelOccupant::SetOtherEndOccupant
 	// Points one portal at the occupant on the far side of the tunnel.
@@ -318,6 +341,12 @@ namespace TunnelPortal::Game
 		// branch: the call to GetNetworkInfo. Redirected for the same reason.
 		constexpr uint32_t kFloodSubnetworkGetNetworkInfoCall = 0x00718215;
 		constexpr uint32_t kFloodSubnetworkGetNetworkInfoCallRel = 0xFFFF7916;
+
+		// Inside cSC4NetworkLotManager::DoMessage (0x0060fc30): the call to
+		// DoNetworkOccupantRemoved for an occupant that left its cell.
+		// Redirected so that a new ramp tile gets its T21 lot after the call.
+		constexpr uint32_t kLotManagerOccupantRemovedCall = 0x0060feaf;
+		constexpr uint32_t kLotManagerOccupantRemovedCallRel = 0xFFFFD9FC;
 
 		// Inside cSC4NetworkTool::PlaceNetwork (0x0063b830): the 6-byte
 		// "call [edx+0xe0]" to CanTilesBeSupportedOnTerrain, taken once

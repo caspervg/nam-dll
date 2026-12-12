@@ -29,7 +29,8 @@ namespace TunnelPortal::Styles
 	constexpr uint32_t kPropertyIconInstance = 0x4A7B6E47;
 	constexpr uint32_t kPropertyMouthHeight = 0x4A7B6E48;
 	constexpr uint32_t kPropertyRotationOffset = 0x4A7B6E49;
-	constexpr uint32_t kPropertyApproachExemplars = 0x4A7B6E4A;
+	constexpr uint32_t kPropertyApproachExemplars0 = 0x4A7B6E4A;
+	constexpr uint32_t kPropertyApproachExemplars1 = 0x4A7B6E4B;
 
 	constexpr size_t kMaxApproachTiles = 4;
 
@@ -47,9 +48,10 @@ namespace TunnelPortal::Styles
 		// Quarter turns added to the native piece rotation, for models whose
 		// tunnel does not run north at rotation 0.
 		uint8_t rotationOffset = 0;
-		// Network pieces placed in front of the portal, nearest first. They
-		// take the portal's rotation. One-tile styles only.
-		std::vector<uint32_t> approachExemplarIds;
+		// Network pieces placed in front of the portal, nearest first, one
+		// list per portal tile as portalExemplarIds. They take the portal's
+		// rotation. Both lists of a two-tile style have the same length.
+		std::array<std::vector<uint32_t>, 2> approachExemplarIds;
 		bool useNativeExemplars = false;
 	};
 

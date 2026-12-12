@@ -42,6 +42,10 @@ namespace TunnelPortal::PieceInserter
 	// but keeps the cell's own edge topology rather than the drag-solved one.
 	void PrepareEndpointCell(cSC4NetworkCellInfo* cellInfo);
 
+	// The index into a style's per-tile lists (portalExemplarIds,
+	// approachExemplarIds) for the portal tile with this sequence index.
+	uint8_t StyleExemplarIndex(const Styles::Style& style, uint8_t direction, uint8_t sequenceIndex);
+
 	// Inserts one tunnel piece. For a native style this is the plain insert; for
 	// a custom style it swaps the exemplar ID in the tool's vector for the
 	// duration of the native call so all other native behaviour is preserved.
@@ -53,23 +57,29 @@ namespace TunnelPortal::PieceInserter
 		cSC4NetworkCellInfo* cellInfo,
 		const Styles::Style& style);
 
-	// The cells for a style's approach tiles, nearest to the portal first.
-	// Returns false when one of them is not a straight tile of the portal
-	// network that leads to the portal.
+	// The cells for the approach pieces of one portal tile, nearest to the
+	// portal first. Returns false when one of them is not a straight tile of
+	// the portal network that leads to the portal. companion is the other
+	// tile of a two-tile portal: the approach tiles connect to its row.
 	bool FindApproachCells(
 		cSC4NetworkTool* tool,
 		const Endpoint& portal,
+		const Endpoint* companion,
 		uint8_t direction,
-		const Styles::Style& style,
+		size_t count,
 		std::vector<cSC4NetworkCellInfo*>& cellsOut);
 
-	// Replaces the occupants of the approach cells with the style's approach
-	// pieces, in the rotation of the portal piece.
+	// Installs the hook that gives the approach tiles their T21 lots.
+	void InstallHooks();
+
+	// Replaces the occupants of the approach cells with the approach pieces,
+	// in the rotation of the portal piece.
+	// Each new tile gets its T21 lot when the game removes the old tile.
 	void InsertApproachTiles(
 		cSC4NetworkTool* tool,
 		const std::vector<cSC4NetworkCellInfo*>& cells,
 		const cISC4NetworkOccupant* portalOccupant,
-		const Styles::Style& style);
+		const std::vector<uint32_t>& pieceIds);
 
 	// QueryInterfaces an occupant to the tunnel-occupant interface.
 	bool QueryTunnelOccupant(

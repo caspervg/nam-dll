@@ -24,7 +24,8 @@ index resource.
 | Icon Instance | `0x4A7B6E47` | Uint32 | no | Instance of the optional four-frame PNG icon |
 | Mouth Height | `0x4A7B6E48` | Float32 | no, schema 2 | `0`-`100` m that the mouth-side corners rise. Omitted: the network's native value |
 | Rotation Offset | `0x4A7B6E49` | Uint32 | no, schema 2 | `0`-`3` quarter turns added to the native piece rotation |
-| Approach Exemplars | `0x4A7B6E4A` | Uint32 list | no, schema 2, one-tile only | `1`-`4` network pieces in front of the portal, nearest first |
+| Approach Exemplars | `0x4A7B6E4A` | Uint32 list | no, schema 2 | `1`-`4` network pieces in front of the portal (tile 0), nearest first |
+| Approach Exemplars 1 | `0x4A7B6E4B` | Uint32 list | with `0x4A7B6E4A` on two-tile styles | the same for portal tile 1. Both lists have the same length. |
 
 Schema 2 adds Mouth Height, Rotation Offset and Approach Exemplars. A DLL that knows only
 schema 1 rejects a schema 2 style. Use schema 1 when a style needs neither

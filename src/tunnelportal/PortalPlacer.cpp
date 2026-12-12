@@ -199,16 +199,45 @@ namespace TunnelPortal::PortalPlacer
 
 				// Check both ramps before anything is built, so a failure
 				// leaves the city as it was.
-				std::vector<cSC4NetworkCellInfo*> firstApproachCells;
-				std::vector<cSC4NetworkCellInfo*> secondApproachCells;
-				if (!PieceInserter::FindApproachCells(tool, first, firstDirection, style, firstApproachCells)
-					|| !PieceInserter::FindApproachCells(tool, second, secondDirection, style, secondApproachCells))
+				std::array<std::vector<cSC4NetworkCellInfo*>, 2> firstApproachCells;
+				std::array<std::vector<cSC4NetworkCellInfo*>, 2> secondApproachCells;
+				const auto findApproachCells = [&](
+					const std::array<PortalCell, 2>& cells,
+					uint8_t direction,
+					std::array<std::vector<cSC4NetworkCellInfo*>, 2>& cellsOut)
+				{
+					for (size_t i = 0; i < portalCellCount; ++i)
+					{
+						const uint8_t index = PieceInserter::StyleExemplarIndex(style, direction, cells[i].sequenceIndex);
+						if (!PieceInserter::FindApproachCells(
+							tool,
+							cells[i].endpoint,
+							portalCellCount == 2 ? &cells[i ^ 1].endpoint : nullptr,
+							direction,
+							style.approachExemplarIds[index].size(),
+							cellsOut[i]))
+						{
+							return false;
+						}
+						logger.WriteLineFormatted(
+							LogLevel::Debug,
+							"TunnelPortalTool: portal tile (%u,%u) seq=%u uses approach list %u with %u tile(s).",
+							cells[i].endpoint.x,
+							cells[i].endpoint.z,
+							static_cast<uint32_t>(cells[i].sequenceIndex),
+							static_cast<uint32_t>(index),
+							static_cast<uint32_t>(cellsOut[i].size()));
+					}
+					return true;
+				};
+				if (!findApproachCells(firstPortalCells, firstDirection, firstApproachCells)
+					|| !findApproachCells(secondPortalCells, secondDirection, secondApproachCells))
 				{
 					logger.WriteLineFormatted(
 						LogLevel::Error,
 						"TunnelPortalTool: could not place the %s style. Build %u straight %s tiles in front of each portal, then try again.",
 						style.name.c_str(),
-						static_cast<uint32_t>(style.approachExemplarIds.size()),
+						static_cast<uint32_t>(style.approachExemplarIds[0].size()),
 						Geometry::NetworkTypeName(first.networkType));
 					return false;
 				}
@@ -234,8 +263,21 @@ namespace TunnelPortal::PortalPlacer
 						style);
 				}
 
-				PieceInserter::InsertApproachTiles(tool, firstApproachCells, firstPortalCells[0].occupant, style);
-				PieceInserter::InsertApproachTiles(tool, secondApproachCells, secondPortalCells[0].occupant, style);
+				for (size_t i = 0; i < portalCellCount; ++i)
+				{
+					PieceInserter::InsertApproachTiles(
+						tool,
+						firstApproachCells[i],
+						firstPortalCells[i].occupant,
+						style.approachExemplarIds[PieceInserter::StyleExemplarIndex(
+							style, firstDirection, firstPortalCells[i].sequenceIndex)]);
+					PieceInserter::InsertApproachTiles(
+						tool,
+						secondApproachCells[i],
+						secondPortalCells[i].occupant,
+						style.approachExemplarIds[PieceInserter::StyleExemplarIndex(
+							style, secondDirection, secondPortalCells[i].sequenceIndex)]);
+				}
 			}
 
 			for (size_t i = 0; i < portalCellCount; ++i)
@@ -377,11 +419,6 @@ namespace TunnelPortal::PortalPlacer
 					secondPortalCell.endpoint,
 					firstPortalCell.tunnel,
 					secondPortalCell.tunnel);
-				// SPIKE, remove after the multi-network test.
-				Debug::TracePathMap("SPIKE first", firstPortalCell.tunnel);
-				Debug::TracePathMap("SPIKE second", secondPortalCell.tunnel);
-				Debug::LogPortalRecord("first", firstPortalCell);
-				Debug::LogPortalRecord("second", secondPortalCell);
 			}
 
 			// Both ends are registered with the traffic simulator by now, so this

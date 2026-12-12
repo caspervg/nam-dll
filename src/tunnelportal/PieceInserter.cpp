@@ -5,6 +5,8 @@
 #include "NetworkStubs.h"
 #include "SC4List.h"
 #include "GZCLSIDDefs.h"
+#include "Patching.h"
+#include "cS3DVector3.h"
 #include "cISC4NetworkOccupant.h"
 #include "cISC4Occupant.h"
 #include "cIGZUnknown.h"
@@ -15,11 +17,83 @@ namespace TunnelPortal::PieceInserter
 	{
 		namespace Game = TunnelPortal::Game;
 		namespace Field = TunnelPortal::Game::Field;
+		namespace Site = TunnelPortal::Game::Site;
 
 		constexpr uint32_t kNetworkTunnelOccupantID = GZCLSID::kcSC4NetworkTunnelOccupant;
 
 		// networkTypeFlags bit InsertTunnelPieces sets on a tunnel endpoint cell.
 		constexpr uint32_t kTunnelCellNetworkFlag = 0x00080000;
+	}
+
+	namespace
+	{
+		// A new ramp tile that waits for its T21 lot.
+		struct PendingLot
+		{
+			uint32_t x;
+			uint32_t z;
+			cRZAutoRefCount<cISC4NetworkOccupant> occupant;
+		};
+		std::vector<PendingLot> sPendingLots;
+
+		// Replaces the call that removes a lot after an occupant left its cell.
+		// The game sends that message for the old tile after the placement, and
+		// the removal deletes every lot and prop of the cell. So the lot of a
+		// ramp tile is made here, after the removal.
+		void __fastcall Hook_LotManagerOccupantRemoved(
+			cISC4NetworkLotManager* lotManager,
+			void*,
+			cISC4NetworkOccupant* removed)
+		{
+			Game::DoNetworkOccupantRemoved(lotManager, removed);
+			if (sPendingLots.empty())
+			{
+				return;
+			}
+
+			cS3DVector3 position;
+			cISC4Occupant* const base = removed ? removed->AsOccupant() : nullptr;
+			if (!base || !base->GetPosition(&position))
+			{
+				return;
+			}
+			const uint32_t x = static_cast<uint32_t>(position.fX / 16.0f);
+			const uint32_t z = static_cast<uint32_t>(position.fZ / 16.0f);
+			for (auto it = sPendingLots.begin(); it != sPendingLots.end(); ++it)
+			{
+				if (it->x != x || it->z != z)
+				{
+					continue;
+				}
+				// The game skips the T21 of an Avenue tile that also has Light
+				// Rail, so a ramp tile on Tram in Avenue needs this call.
+				if (it->occupant != removed)
+				{
+					const int32_t cellX = static_cast<int32_t>(x);
+					const int32_t cellZ = static_cast<int32_t>(z);
+					Game::UpdateNetworkLot(
+						lotManager,
+						it->occupant,
+						x,
+						z,
+						static_cast<int32_t>(lotManager->GetZoneTypeForNetwork(cellX, cellZ)),
+						static_cast<int32_t>(lotManager->GetWealthForNetwork(cellX, cellZ)));
+				}
+				sPendingLots.erase(it);
+				return;
+			}
+		}
+	}
+
+	void InstallHooks()
+	{
+		const uint32_t hookRel =
+			reinterpret_cast<uint32_t>(&Hook_LotManagerOccupantRemoved)
+				- (Site::kLotManagerOccupantRemovedCall + 5);
+		Patching::PatchImmediate32(
+			Site::kLotManagerOccupantRemovedCall + 1,
+			Site::kLotManagerOccupantRemovedCallRel,
+			hookRel);
 	}
 
 	PlacementStateScope::PlacementStateScope(cSC4NetworkTool* tool)
@@ -82,6 +156,17 @@ namespace TunnelPortal::PieceInserter
 		Game::FieldAt<uint8_t>(cellInfo, Field::kCellImmovable) = 1;
 	}
 
+	uint8_t StyleExemplarIndex(const Styles::Style& style, uint8_t direction, uint8_t sequenceIndex)
+	{
+		// The paired facade models use a fixed north/south half order, while the
+		// native sequence slots also select direction-dependent path, rotation,
+		// and height arrays. A quarter-turn onto the east/west axis reverses only
+		// the facade model halves. Keep sequenceIndex for every native array.
+		return style.tileCount == 2 && (direction & 1) != 0
+			? static_cast<uint8_t>(sequenceIndex ^ 1)
+			: sequenceIndex;
+	}
+
 	cISC4NetworkOccupant* InsertWithStyle(
 		cSC4NetworkTool* tool,
 		uint8_t direction,
@@ -98,14 +183,7 @@ namespace TunnelPortal::PieceInserter
 			return nullptr;
 		}
 
-		// The paired facade models use a fixed north/south half order, while the
-		// native sequence slots also select direction-dependent path, rotation,
-		// and height arrays. A quarter-turn onto the east/west axis reverses only
-		// the facade model halves; keep sequenceIndex for every native array.
-		const uint8_t styleExemplarIndex =
-			style.tileCount == 2 && (direction & 1) != 0
-				? static_cast<uint8_t>(sequenceIndex ^ 1)
-				: sequenceIndex;
+		const uint8_t styleExemplarIndex = StyleExemplarIndex(style, direction, sequenceIndex);
 		if (style.portalExemplarIds[styleExemplarIndex] == 0)
 		{
 			return nullptr;
@@ -167,8 +245,9 @@ namespace TunnelPortal::PieceInserter
 	bool FindApproachCells(
 		cSC4NetworkTool* tool,
 		const Endpoint& portal,
+		const Endpoint* companion,
 		uint8_t direction,
-		const Styles::Style& style,
+		size_t count,
 		std::vector<cSC4NetworkCellInfo*>& cellsOut)
 	{
 		cellsOut.clear();
@@ -176,7 +255,22 @@ namespace TunnelPortal::PieceInserter
 		const uint8_t outward = inward ^ 2;
 		const auto edge = [](uint32_t edges, uint8_t side) { return (edges >> (side * 8)) & 0xff; };
 
-		for (size_t i = 1; i <= style.approachExemplarIds.size(); ++i)
+		// The two halves of an Avenue connect to each other across the median.
+		uint8_t companionSide = 0xFF;
+		for (uint8_t side = 0; companion && side < 4; ++side)
+		{
+			if (static_cast<int32_t>(portal.x) + kNextX[side] == static_cast<int32_t>(companion->x)
+				&& static_cast<int32_t>(portal.z) + kNextZ[side] == static_cast<int32_t>(companion->z))
+			{
+				companionSide = side;
+			}
+		}
+		const auto isOpenSide = [&](uint32_t edges, uint8_t side)
+		{
+			return side == companionSide || edge(edges, side) == 0;
+		};
+
+		for (size_t i = 1; i <= count; ++i)
 		{
 			Endpoint cell = portal;
 			cell.x += kNextX[outward] * static_cast<int32_t>(i);
@@ -190,8 +284,8 @@ namespace TunnelPortal::PieceInserter
 			// Only a straight tile that leads to the portal can take a ramp piece.
 			const uint32_t edges = cellInfo->edgesPerNetwork[static_cast<uint32_t>(portal.networkType)];
 			if (edge(edges, inward) == 0
-				|| edge(edges, (inward + 1) & 3) != 0
-				|| edge(edges, (inward + 3) & 3) != 0)
+				|| !isOpenSide(edges, (inward + 1) & 3)
+				|| !isOpenSide(edges, (inward + 3) & 3))
 			{
 				return false;
 			}
@@ -204,10 +298,15 @@ namespace TunnelPortal::PieceInserter
 		cSC4NetworkTool* tool,
 		const std::vector<cSC4NetworkCellInfo*>& cells,
 		const cISC4NetworkOccupant* portalOccupant,
-		const Styles::Style& style)
+		const std::vector<uint32_t>& pieceIds)
 	{
+		Logger& logger = Logger::GetInstance();
 		if (!portalOccupant)
 		{
+			if (!pieceIds.empty())
+			{
+				logger.WriteLine(LogLevel::Error, "TunnelPortalTool: the ramp tiles were not placed, because the portal piece is missing.");
+			}
 			return;
 		}
 
@@ -215,15 +314,42 @@ namespace TunnelPortal::PieceInserter
 		// (NAM RUL2 for 0x53E70000 to 0x53E70020).
 		Game::SolvedCell solvedCell;
 		solvedCell.rotationAndFlip = portalOccupant->GetRotation() & 3;
-		for (size_t i = 0; i < cells.size() && i < style.approachExemplarIds.size(); ++i)
+		for (size_t i = 0; i < cells.size() && i < pieceIds.size(); ++i)
 		{
-			solvedCell.pieceId = style.approachExemplarIds[i];
+			solvedCell.pieceId = pieceIds[i];
 			// The game adds a reference before it appends, and the list releases it.
 			SC4List<cISC4NetworkOccupant*> occupants;
 			Game::InsertNetworkOccupant(tool, cells[i], &solvedCell, &occupants);
+			uint32_t count = 0;
 			for (cISC4NetworkOccupant* const occupant : occupants)
 			{
+				++count;
+				logger.WriteLineFormatted(
+					LogLevel::Debug,
+					"TunnelPortalTool: approach tile %u at (%u,%u) asked piece=0x%08X rotation=%u, got piece=0x%08X rotation=%u flags=0x%08X.",
+					static_cast<uint32_t>(i + 1),
+					static_cast<uint32_t>(cells[i]->x),
+					static_cast<uint32_t>(cells[i]->z),
+					pieceIds[i],
+					static_cast<uint32_t>(solvedCell.rotationAndFlip),
+					occupant ? occupant->PieceId() : 0,
+					occupant ? static_cast<uint32_t>(occupant->GetRotation()) : 0,
+					occupant ? occupant->GetNetworkFlag() : 0);
 				MarkOccupantUsable(occupant, "approach");
+				if (occupant)
+				{
+					sPendingLots.push_back({ cells[i]->x, cells[i]->z, cRZAutoRefCount<cISC4NetworkOccupant>(occupant) });
+				}
+			}
+			if (count == 0)
+			{
+				logger.WriteLineFormatted(
+					LogLevel::Debug,
+					"TunnelPortalTool: approach tile %u at (%u,%u) asked piece=0x%08X, but the game made no occupant.",
+					static_cast<uint32_t>(i + 1),
+					static_cast<uint32_t>(cells[i]->x),
+					static_cast<uint32_t>(cells[i]->z),
+					pieceIds[i]);
 			}
 		}
 	}

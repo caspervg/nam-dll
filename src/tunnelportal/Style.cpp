@@ -61,10 +61,9 @@ namespace
 
 	// Optional. False only when the property is there but is not a list of
 	// 1 to kMaxApproachTiles non-zero IDs.
-	bool ReadApproachExemplars(const cISCPropertyHolder* properties, std::vector<uint32_t>& idsOut)
+	bool ReadApproachExemplars(const cISCPropertyHolder* properties, uint32_t id, std::vector<uint32_t>& idsOut)
 	{
-		const cIGZVariant* const value =
-			GetPropertyValue(properties, TunnelPortal::Styles::kPropertyApproachExemplars);
+		const cIGZVariant* const value = GetPropertyValue(properties, id);
 		if (!value)
 		{
 			return true;
@@ -152,10 +151,19 @@ namespace
 			properties->GetProperty(
 				TunnelPortal::Styles::kPropertyRotationOffset,
 				rotationOffset);
+			std::array<std::vector<uint32_t>, 2>& approaches = style.approachExemplarIds;
 			if (rotationOffset > 3
 				|| !ReadMouthHeight(properties, style.mouthHeight)
-				|| !ReadApproachExemplars(properties, style.approachExemplarIds)
-				|| (tileCount != 1 && !style.approachExemplarIds.empty()))
+				|| !ReadApproachExemplars(
+					properties,
+					TunnelPortal::Styles::kPropertyApproachExemplars0,
+					approaches[0])
+				|| !ReadApproachExemplars(
+					properties,
+					TunnelPortal::Styles::kPropertyApproachExemplars1,
+					approaches[1])
+				|| (tileCount == 1 && !approaches[1].empty())
+				|| (tileCount == 2 && approaches[0].size() != approaches[1].size()))
 			{
 				return false;
 			}

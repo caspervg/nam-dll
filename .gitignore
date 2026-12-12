@@ -374,4 +374,5 @@ vcpkg_installed/
 build/
 cmake-build-debug/
 cmake-build-release/
-cmake-build-minsizerel/tools/tram-avenue-portal-gen/bat/
+cmake-build-minsizerel/
+tools/tram-avenue-portal-gen/bat/

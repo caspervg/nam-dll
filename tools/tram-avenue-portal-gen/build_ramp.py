@@ -6,12 +6,14 @@ In the running Blender (scene only, for a look):
     exec(compile(open(path).read(), path, 'exec'), {'__file__': path, '__name__': 'build_ramp'})
     build('tia')
 
-Full render, in the background (about 10 minutes per style on the CPU):
+Full render by day, by Maxis night and by Dark Nite, zoom 5 in HD, in the
+background. Name the modes after the style to render only those:
 
-    blender -b --python build_ramp.py -- tia
+    blender -b --python build_ramp.py -- tia [DAY MAXIS_NIGHT DARK_NIGHT]
 
 The render writes the BAT4Blender output (one OBJ per view, 256 px PNG
-slices) to bat/<style>/. generate_ramp.py packs it into the DAT.
+slices, night slices with the night bit in the name) to bat/<style>/.
+generate_ramp.py packs it into the DAT.
 
 Frame: Blender X east, Y north, Z up, centre of the 3-tile ramp at the
 origin. The road goes down to the north: the portal tile is y = 8..24, the
@@ -25,20 +27,46 @@ import sys
 
 import bmesh
 import bpy
+from mathutils import Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-_spec = importlib.util.spec_from_file_location('tram_portal_model', os.path.join(HERE, 'build_model.py'))
-model = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(model)
+
+
+def _load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, filename))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+model = _load('tram_portal_model', 'build_model.py')
+profile = _load('tram_ramp_profile', 'ramp_profile.py')
+PROFILE, END, depth = profile.PROFILE, profile.END, profile.depth
 
 MAGICK = r'D:\Applications\ImageMagick-7.1.2-Q16-HDRI\magick.exe'
-PROFILE = [(-24.0, 0.0), (-8.0, -3.0), (8.0, -7.0), (24.0, -10.0)]
-END = 24.0
+# Simlish Deja Vu Sans by gazifu (modthesims.info, t=525099): Latin letters in,
+# Simlish glyphs out. The DIN-like Windows font is the fallback.
+SIGN_FONTS = [os.path.join(HERE, 'SimlishDejaVuSans-Bold.otf'), r'C:\Windows\Fonts\bahnschrift.ttf']
 COPING = 0.15            # wall top above the ground
 WALL = 0.3               # wall thickness, and width of the cap on top
 BORE_HEIGHT = 5.6
 RAIL_HEIGHT = 1.4
 TUNNEL_DEPTH = 14.0      # bore interior behind the head wall
+COLLAR = 0.35            # frame around the bores, as on the hillside portal
+COLLAR_RIM = 0.6
+CHAMFER = 0.7
+RIB_PITCH = 0.75         # vertical form-liner ribs on the retaining walls
+# Wall lamps every 8 m, at the quarter points of the 16 m tiles, so the
+# rhythm continues on the next tile. All stay below ground, under the flat LOD.
+WALL_LAMP_YS = (-4.0, 4.0, 12.0, 20.0)
+# The LOD is one flat plane at this height, as the NAM ramp props. Lower, the
+# terrain of the approach tiles drew over it in game.
+LOD_HEIGHT = 0.3
+GUARDRAIL_FROM = 0.0    # the guardrails between road and tram start here
+POST_SPACING = 1.905
+# W-beam cross-section: (distance in front of the blockouts, height above the ground).
+W_BEAM = [(0.03, 0.44), (0.083, 0.49), (0.083, 0.54), (0.02, 0.595), (0.083, 0.65), (0.083, 0.7),
+          (0.03, 0.75)]
 
 # Cross-sections, x from the west wall to the east wall. Each band of the
 # floor takes the surface texture from u0 to u1 across its width. A NAM
@@ -55,28 +83,9 @@ STYLES = {
         piers=[(-4.5, -3.7), (3.7, 4.5)],
         # Above each car lane, west to east. The tram bore has the name plate.
         signals=[-11.2, -6.8, 6.8, 11.2],
+        plate_text='TUNNEL',    # the font writes it in Simlish glyphs
     ),
 }
-
-
-def depth(y):
-    """Floor height: a smooth curve through PROFILE, level at both ends."""
-    ys = [p[0] for p in PROFILE]
-    zs = [p[1] for p in PROFILE]
-    y = max(ys[0], min(ys[-1], y))
-    i = max(k for k in range(len(ys) - 1) if ys[k] <= y)
-    i = min(i, len(ys) - 2)
-
-    def slope(k):
-        if k == 0 or k == len(ys) - 1:
-            return 0.0
-        return (zs[k + 1] - zs[k - 1]) / (ys[k + 1] - ys[k - 1])
-
-    h = ys[i + 1] - ys[i]
-    t = (y - ys[i]) / h
-    h00, h10 = 2 * t ** 3 - 3 * t ** 2 + 1, t ** 3 - 2 * t ** 2 + t
-    h01, h11 = -2 * t ** 3 + 3 * t ** 2, t ** 3 - t ** 2
-    return h00 * zs[i] + h10 * h * slope(i) + h01 * zs[i + 1] + h11 * h * slope(i + 1)
 
 
 class Ramp:
@@ -108,6 +117,20 @@ class Ramp:
         for quad in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
             f = bm.faces.new([v[k] for k in quad])
             f.material_index = index
+        return v
+
+    def prism(self, outline, y0, y1, mat):
+        """Closed solid: the (x, z) outline pushed from y0 to y1."""
+        bm = self.bm
+        back = [bm.verts.new((x, y0, z)) for x, z in outline]
+        front = [bm.verts.new((x, y1, z)) for x, z in outline]
+        index = self.slot(mat)
+        faces = [bm.faces.new(back), bm.faces.new(front)]
+        for i in range(len(outline)):
+            j = (i + 1) % len(outline)
+            faces.append(bm.faces.new([back[i], back[j], front[j], front[i]]))
+        for f in faces:
+            f.material_index = index
 
     def to_object(self, name, scene):
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
@@ -121,17 +144,73 @@ class Ramp:
         return ob
 
 
-def bumpy(mat, strength=0.6):
-    """Adds a rough, pitted surface to a material."""
+def relief(mat, bevel=0.04, ribs=0.0, pits=0.0):
+    """Rounded edges that catch the sun (Bevel shader), and as bump: vertical
+    form-liner ribs, or a rough, pitted surface."""
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
     bsdf = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
-    noise = nodes.new('ShaderNodeTexNoise')
-    noise.inputs['Scale'].default_value = 18.0
-    noise.inputs['Detail'].default_value = 10.0
-    bump = nodes.new('ShaderNodeBump')
-    bump.inputs['Strength'].default_value = strength
-    links.new(noise.outputs['Fac'], bump.inputs['Height'])
-    links.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
+    node = nodes.new('ShaderNodeBevel')
+    node.samples = 8
+    node.inputs['Radius'].default_value = bevel
+    normal = node.outputs['Normal']
+
+    def bump(height, strength, distance):
+        node = nodes.new('ShaderNodeBump')
+        node.inputs['Strength'].default_value = strength
+        node.inputs['Distance'].default_value = distance
+        links.new(height, node.inputs['Height'])
+        links.new(normal, node.inputs['Normal'])
+        return node.outputs['Normal']
+
+    if ribs:
+        # Waves along X + Y: vertical ribs on the walls in both directions.
+        sep = nodes.new('ShaderNodeSeparateXYZ')
+        links.new(nodes.new('ShaderNodeTexCoord').outputs['Object'], sep.inputs['Vector'])
+        add = nodes.new('ShaderNodeMath')
+        add.operation = 'ADD'
+        links.new(sep.outputs['X'], add.inputs[0])
+        links.new(sep.outputs['Y'], add.inputs[1])
+        comb = nodes.new('ShaderNodeCombineXYZ')
+        links.new(add.outputs['Value'], comb.inputs['X'])
+        wave = nodes.new('ShaderNodeTexWave')
+        wave.wave_type = 'BANDS'
+        wave.bands_direction = 'X'
+        wave.inputs['Scale'].default_value = 2 * math.pi / (20 * RIB_PITCH)
+        links.new(comb.outputs['Vector'], wave.inputs['Vector'])
+        normal = bump(wave.outputs['Fac'], ribs, 0.08)
+    if pits:
+        noise = nodes.new('ShaderNodeTexNoise')
+        noise.inputs['Scale'].default_value = 18.0
+        noise.inputs['Detail'].default_value = 10.0
+        normal = bump(noise.outputs['Fac'], pits, 0.1)
+    links.new(normal, bsdf.inputs['Normal'])
+    return mat
+
+
+def grime(mat, amount=0.45, distance=1.5):
+    """Darkens the road in the corners: at the wall feet and under the guardrails."""
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf = next(n for n in nodes if n.type == 'BSDF_PRINCIPLED')
+    tex = next(n for n in nodes if n.type == 'TEX_IMAGE')
+    occlusion = nodes.new('ShaderNodeAmbientOcclusion')
+    occlusion.inputs['Distance'].default_value = distance
+    occlusion.inputs['Color'].default_value = (1, 1, 1, 1)
+    mix = nodes.new('ShaderNodeMixRGB')
+    mix.blend_type = 'MULTIPLY'
+    mix.inputs['Fac'].default_value = amount
+    links.new(tex.outputs['Color'], mix.inputs['Color1'])
+    links.new(occlusion.outputs['Color'], mix.inputs['Color2'])
+    links.new(mix.outputs['Color'], bsdf.inputs['Base Color'])
+    return mat
+
+
+def galvanised(name):
+    """Galvanised steel of the guardrails: light grey, a little shiny."""
+    mat, tree, bsdf = model.new_material(name)
+    bsdf.inputs['Base Color'].default_value = (0.72, 0.74, 0.75, 1)
+    # More metal reflects the blue BAT4Blender sky, and the rail turns blue.
+    bsdf.inputs['Metallic'].default_value = 0.3
+    bsdf.inputs['Roughness'].default_value = 0.5
     return mat
 
 
@@ -141,21 +220,27 @@ def materials(style):
     tex.image = bpy.data.images.load(os.path.join(HERE, style['surface']), check_existing=True)
     tex.extension = 'REPEAT'
     return dict(
-        surface=surface,
-        wall=model.concrete('TRP_Wall', (0.55, 0.54, 0.51), (0.66, 0.65, 0.61), joints=True, weathering=0.35),
-        trim=model.concrete('TRP_Trim', (0.62, 0.61, 0.58), (0.72, 0.71, 0.67), joints=False, weathering=0.3),
+        surface=grime(surface),
+        wall=relief(model.concrete('TRP_Wall', (0.55, 0.54, 0.51), (0.66, 0.65, 0.61), joints=True,
+                                   weathering=0.35), ribs=0.5),
+        trim=relief(model.concrete('TRP_Trim', (0.62, 0.61, 0.58), (0.72, 0.71, 0.67), joints=False,
+                                   weathering=0.3)),
+        galvanised=galvanised('TRP_Galvanised'),
         steel=model.plain('TRP_Steel', (0.05, 0.055, 0.06)),
         dark=model.plain('TRP_Dark', (0.01, 0.01, 0.012)),
         tunnel=model.concrete('TRP_Tunnel', (0.2, 0.2, 0.19), (0.28, 0.27, 0.26), joints=False, weathering=0.3),
         gutter=model.plain('TRP_Gutter', (0.07, 0.07, 0.07)),
-        pillar=bumpy(model.concrete('TRP_Pillar', (0.42, 0.41, 0.38), (0.6, 0.59, 0.55), joints=False,
-                                    weathering=0.8)),
+        pillar=relief(model.concrete('TRP_Pillar', (0.42, 0.41, 0.38), (0.6, 0.59, 0.55), joints=False,
+                                     weathering=0.8), pits=0.6),
         lamp=model.plain('TRP_Lamp', (1.0, 0.86, 0.6), emission=10.0),
         board=model.plain('TRP_Board', (0.015, 0.015, 0.017)),
-        go=model.plain('TRP_Go', (0.1, 1.0, 0.25), emission=6.0),
-        stop=model.plain('TRP_Stop', (1.0, 0.08, 0.05), emission=6.0),
+        led_off=model.plain('TRP_LedOff', (0.06, 0.06, 0.06)),
+        # AgX turns bright emission white: low emission keeps the colours saturated.
+        go=model.plain('TRP_Go', (0.0, 1.0, 0.05), emission=1.0),
+        stop=model.plain('TRP_Stop', (1.0, 0.0, 0.0), emission=1.0),
         hazard=model.hazard('TRP_Hazard'),
         plate=model.plain('TRP_Plate', (0.06, 0.22, 0.36)),
+        white=model.plain('TRP_White', (0.85, 0.86, 0.86)),
     )
 
 
@@ -196,14 +281,24 @@ def build_head_wall(r, style, mats):
     floor = PROFILE[-1][1]
     top = floor + BORE_HEIGHT
     y0, y1 = END - WALL, END
-    # Above the bores, then the piers between them.
-    r.box(-wx - WALL, wx + WALL, y0, y1, top, COPING, mats['trim'])
-    r.box(-wx - WALL, wx + WALL, y0 - 0.25, y1, top - 0.5, top, mats['trim'])
-    r.box(-wx - WALL, wx + WALL, y0 - 0.35, y1, COPING - 0.45, COPING, mats['trim'])
-    for x0, x1 in style['piers']:
-        r.box(x0, x1, y0, y1 + TUNNEL_DEPTH, floor, top, mats['wall'])
-    # Bore interior: side walls, ceiling and a black back plate.
+    front = y0 - COLLAR
     yb = END + TUNNEL_DEPTH
+    # Wall above the bores, the coping, and a trim frame over the bores and
+    # on the pier noses, as on the hillside portal.
+    r.box(-wx - WALL, wx + WALL, y0, y1, top, COPING, mats['wall'])
+    r.box(-wx - WALL, wx + WALL, y0 - 0.35, y1, COPING - 0.45, COPING, mats['trim'])
+    r.box(-wx, wx, front, y0, top, top + COLLAR_RIM, mats['trim'])
+    for x0, x1 in style['piers']:
+        r.box(x0, x1, front, y0, floor, top, mats['trim'])
+        r.box(x0, x1, y0, yb, floor, top, mats['wall'])
+    # Chamfered top corners of each bore.
+    edges = [-wx] + [x for pier in style['piers'] for x in pier] + [wx]
+    k = CHAMFER
+    for a, b in zip(edges[::2], edges[1::2]):
+        for outline in ([(a, top), (a, top - k), (a + k, top)], [(b, top), (b - k, top), (b, top - k)]):
+            r.prism(outline, front, y0, mats['trim'])
+            r.prism(outline, y0, yb, mats['tunnel'])
+    # Bore interior: side walls, ceiling and a black back plate.
     for side in (-1, 1):
         x = side * wx
         r.face([(x, END, floor), (x, yb, floor), (x, yb, top), (x, END, top)], mats['tunnel'])
@@ -256,31 +351,138 @@ def build_details(r, style, mats):
             y0, y1 = -END + k, -END + k + 1
             r.face([(x0, y0, depth(y0) + 0.01), (x1, y0, depth(y0) + 0.01),
                     (x1, y1, depth(y1) + 0.01), (x0, y1, depth(y1) + 0.01)], mats['gutter'])
-    face = END - WALL
+    face = END - WALL - COLLAR
     for x in style['signals']:
         lane_signal(r, mats, x, face, floor + BORE_HEIGHT + 0.15, going_in=x > 0)
     y = face - 0.03
     for x0, x1 in style['piers']:
-        r.box(x0, x1, y - 0.04, y + 0.01, floor + 0.2, floor + 1.8, mats['hazard'])
-    # Name plate, level with the lane signals.
-    r.box(-2.2, 2.2, face - 0.22, face, floor + BORE_HEIGHT + 0.15, floor + BORE_HEIGHT + 1.25, mats['plate'])
+        # Above the guardrail.
+        r.box(x0, x1, y - 0.04, y + 0.01, floor + 1.0, floor + 2.4, mats['hazard'])
+    return build_name_plate(r, mats, face, floor + BORE_HEIGHT + 0.15)
+
+
+def build_name_plate(r, mats, face, z, w=2.2, h=1.1):
+    """Blue name plate, level with the lane signals: a steel frame, a white
+    border, and two gooseneck floodlights on the wall above it. Returns the
+    floodlight positions and the plate centre."""
+    r.box(-w - 0.06, w + 0.06, face - 0.16, face, z - 0.06, z + h + 0.06, mats['steel'])
+    r.box(-w, w, face - 0.22, face - 0.16, z, z + h, mats['plate'])
+    y, a, b = face - 0.222, 0.08, 0.05
+    for x0, x1, z0, z1 in ((-w + a, w - a, z + a, z + a + b), (-w + a, w - a, z + h - a - b, z + h - a),
+                           (-w + a, -w + a + b, z + a, z + h - a), (w - a - b, w - a, z + a, z + h - a)):
+        r.face([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], mats['white'])
+    wall, zm = face + COLLAR, z + h + 1.0
+    lights = []
+    for x in (-1.4, 1.4):
+        r.box(x - 0.08, x + 0.08, wall - 0.05, wall, zm - 0.15, zm + 0.15, mats['steel'])
+        r.box(x - 0.03, x + 0.03, face - 0.75, wall - 0.05, zm - 0.03, zm + 0.03, mats['steel'])
+        r.box(x - 0.16, x + 0.16, face - 0.9, face - 0.62, zm - 0.12, zm + 0.02, mats['steel'])
+        r.face([(x - 0.13, face - 0.87, zm - 0.121), (x + 0.13, face - 0.87, zm - 0.121),
+                (x + 0.13, face - 0.65, zm - 0.121), (x - 0.13, face - 0.65, zm - 0.121)], mats['lamp'])
+        lights.append(((x, face - 0.76, zm - 0.15), (x * 0.4, face - 0.22, z + h / 2)))
+    return dict(lights=lights, text=(face - 0.226, z + h / 2))
+
+
+def build_plate_text(style, scene, mats, y, z):
+    """The Simlish name on the plate, as a text object."""
+    old = bpy.data.curves.get('TRP_PlateText')
+    if old:
+        bpy.data.curves.remove(old)
+    curve = bpy.data.curves.new('TRP_PlateText', 'FONT')
+    curve.body = style['plate_text']
+    font = next((f for f in SIGN_FONTS if os.path.exists(f)), None)
+    if font:
+        curve.font = bpy.data.fonts.load(font, check_existing=True)
+    curve.align_x, curve.align_y = 'CENTER', 'CENTER'
+    curve.size = 0.7
+    curve.extrude = 0.004
+    curve.materials.append(mats['white'])
+    ob = bpy.data.objects.new('TRP_PlateText', curve)
+    ob.rotation_euler = (math.pi / 2, 0.0, 0.0)
+    scene.collection.objects.link(ob)
+    # align_y centres on the line height of the font, not on the glyphs.
+    # Centre on the glyph bounds. Local x is east and local y is up.
+    box = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).bound_box
+    xs, ys = [v[0] for v in box], [v[1] for v in box]
+    ob.location = (-(min(xs) + max(xs)) / 2, y, z - (min(ys) + max(ys)) / 2)
+
+
+def build_night_lights(scene, lights):
+    """Light sources that only shine at night. BAT4Blender shows the
+    collection named Night only in its night modes."""
+    coll = bpy.data.collections.get('Night') or bpy.data.collections.new('Night')
+    if coll.name not in scene.collection.children:
+        scene.collection.children.link(coll)
+    coll.hide_render = coll.hide_viewport = scene.b4b.night == 'DAY'
+    for k, (kind, power, size, position, target) in enumerate(lights):
+        name = 'TRP_NightLight%02d' % k
+        old = bpy.data.lights.get(name)
+        if old:
+            bpy.data.lights.remove(old)
+        data = bpy.data.lights.new(name, kind)
+        data.energy = power
+        data.color = (1.0, 0.86, 0.65)
+        if kind == 'SPOT':
+            data.spot_size = math.radians(size)
+            data.spot_blend = 0.6
+        else:
+            data.size = size
+        ob = bpy.data.objects.new(name, data)
+        ob.location = position
+        ob.rotation_euler = (Vector(target) - Vector(position)).to_track_quat('-Z', 'Y').to_euler()
+        coll.objects.link(ob)
+
+
+def build_guardrails(r, style, mats, step=0.5):
+    """W-beam guardrails between the car lanes and the tram track, from
+    GUARDRAIL_FROM to the pier noses, so a car cannot drive into the tram bore.
+    The rail is on the car side, on blockouts and steel posts. An energy
+    absorbing end terminal with a striped impact head protects its start."""
+    y0, end = GUARDRAIL_FROM, END - WALL - COLLAR
+    for x0, x1 in style['piers']:
+        xc = (x0 + x1) / 2
+        s = 1 if xc > 0 else -1        # towards the car lanes
+
+        def box(a, b, ya, yb, za, zb, mat):
+            xa, xb = sorted((xc + s * a, xc + s * b))
+            for v in r.box(xa, xb, ya, yb, za, zb, mat):
+                v.co.z += depth(v.co.y)
+
+        def at(p, y):
+            return (xc + s * (0.11 + p[0]), y, depth(y) + p[1])
+
+        n = round((end - y0) / step)
+        ys = [y0 - 0.3 + (end - y0 + 0.3) * k / n for k in range(n + 1)]
+        for pa, pb in zip(W_BEAM, W_BEAM[1:]):
+            for ya, yb in zip(ys, ys[1:]):
+                r.face([at(pa, ya), at(pb, ya), at(pb, yb), at(pa, yb)], mats['galvanised'])
+        y = y0 + 0.4
+        while y < end - 0.3:
+            box(-0.19, -0.04, y - 0.075, y + 0.075, -0.05, 0.72, mats['galvanised'])  # post
+            box(-0.04, 0.11, y - 0.07, y + 0.07, 0.43, 0.76, mats['galvanised'])      # blockout
+            y += POST_SPACING
+        # The first post breaks away from a ground tube.
+        box(-0.23, 0.0, y0 + 0.29, y0 + 0.51, -0.05, 0.15, mats['steel'])
+        # Impact head with the striped object marker towards the traffic.
+        box(-0.05, 0.45, y0 - 0.55, y0, 0.3, 0.95, mats['galvanised'])
+        box(-0.01, 0.41, y0 - 0.58, y0 - 0.55, 0.36, 0.89, mats['hazard'])
 
 
 def build_lamps(r, style, mats):
-    """Wall lamps at a fixed height above the road, only where the wall is
-    high enough, and a row of ceiling lights in each bore."""
+    """Wall lamps along both retaining walls, and a row of ceiling lights in
+    each bore. Returns, for each lamp, its light power, its position and the
+    point on the road it lights."""
     wx = style['wall_x']
     floor = PROFILE[-1][1]
-    y = -END + 2.0
-    while y < END - WALL - 1.0:
-        if -depth(y) >= 4.5:
+    lamps = []
+    for side in (-1, 1):
+        for y in WALL_LAMP_YS:
             z = depth(y) + 3.2
-            for side in (-1, 1):
-                x0, x1 = sorted((side * wx, side * (wx - 0.22)))
-                r.box(x0, x1, y - 0.35, y + 0.35, z, z + 0.16, mats['steel'])
-                x0, x1 = sorted((side * (wx - 0.03), side * (wx - 0.19)))
-                r.box(x0, x1, y - 0.3, y + 0.3, z - 0.03, z, mats['lamp'])
-        y += 4.0
+            x0, x1 = sorted((side * wx, side * (wx - 0.22)))
+            r.box(x0, x1, y - 0.35, y + 0.35, z, z + 0.16, mats['steel'])
+            x0, x1 = sorted((side * (wx - 0.03), side * (wx - 0.19)))
+            r.box(x0, x1, y - 0.3, y + 0.3, z - 0.03, z, mats['lamp'])
+            lamps.append((600.0, (side * (wx - 0.11), y, z - 0.05), (side * (wx - 4.0), y, depth(y))))
     z = floor + BORE_HEIGHT
     for (x0, x1), (x2, x3) in zip([(-wx, None)] + style['piers'], style['piers'] + [(None, wx)]):
         x = ((x1 if x1 is not None else x0) + (x2 if x2 is not None else x3)) / 2
@@ -288,27 +490,31 @@ def build_lamps(r, style, mats):
         while y < END + TUNNEL_DEPTH - 1.0:
             r.box(x - 0.15, x + 0.15, y - 0.6, y + 0.6, z - 0.06, z - 0.01, mats['lamp'])
             y += 3.0
+    return lamps
 
 
-def lane_signal(r, mats, x, face, z, going_in, size=1.1):
-    """LED lane control board on the head wall: a green arrow down over the
-    lanes into the tunnel (drive on right: the east side), a red X over the
-    lanes that come out."""
+def lane_signal(r, mats, x, face, z, going_in, size=1.1, leds=11, pitch=0.08, led=0.06):
+    """LED lane control board on the head wall: a matrix of LEDs that shows a
+    green arrow down over the lanes into the tunnel (drive on right: the east
+    side), and a red X over the lanes that come out. The other LEDs are off."""
     h = size / 2
     zc = z + h
     y = face - 0.22
     r.box(x - h, x + h, y, face, z, z + size, mats['board'])
     y -= 0.01
-    if going_in:
-        w, head = 0.09, 0.3
-        r.face([(x - w, y, zc + 0.38), (x + w, y, zc + 0.38), (x + w, y, zc - 0.05), (x - w, y, zc - 0.05)],
-               mats['go'])
-        r.face([(x - head, y, zc - 0.05), (x + head, y, zc - 0.05), (x, y, zc - 0.4)], mats['go'])
-    else:
-        a, w = 0.36, 0.07
-        for sign in (1, -1):
-            r.face([(x - a - w * sign, y, zc - a * sign), (x - a + w * sign, y, zc - a * sign),
-                    (x + a + w * sign, y, zc + a * sign), (x + a - w * sign, y, zc + a * sign)], mats['stop'])
+
+    def lit(u, v):
+        if going_in:
+            return (abs(u) <= 0.09 and v >= -0.1) or (v < -0.1 and abs(u) <= (v + 0.42) * 1.1)
+        return abs(u - v) <= 0.09 or abs(u + v) <= 0.09
+
+    d = led / 2
+    for i in range(leds):
+        for j in range(leds):
+            u, v = (i - (leds - 1) / 2) * pitch, (j - (leds - 1) / 2) * pitch
+            mat = (mats['go'] if going_in else mats['stop']) if lit(u, v) else mats['led_off']
+            r.face([(x + u - d, y, zc + v - d), (x + u + d, y, zc + v - d),
+                    (x + u + d, y, zc + v + d), (x + u - d, y, zc + v + d)], mat)
 
 
 def first_deep(y_min_depth=0.6):
@@ -334,24 +540,20 @@ def build_ground(style, scene):
 
 
 def build_lod(style, scene):
-    """The flat top of the footprint, and thin boxes for the railings. The
-    renders are projected on it, so it must cover all that sticks up."""
+    """One flat plane over the footprint, as the NAM ramp props: in game the
+    vertical faces of LOD boxes were shaded darker than the top. The renders
+    are projected on it. The railing on the head wall sticks up past the
+    footprint on screen, so the plane reaches past the head wall."""
     import BAT4Blender.Utils as b4b_utils
     from BAT4Blender.Config import LODZ_NAME
     coll = b4b_utils.b4b_collection()
     for ob in list(coll.objects):
         if ob.name.startswith('LOD'):
             bpy.data.objects.remove(ob, do_unlink=True)
-    hw, wx = style['half_width'], style['wall_x']
-    rail = wx + WALL / 2
-    height = COPING + RAIL_HEIGHT + 0.3
+    hw, z = style['half_width'], LOD_HEIGHT
+    far = END + COPING + RAIL_HEIGHT + 0.3
     r = Ramp()
-    r.face([(-hw, -END, 0.02), (hw, -END, 0.02), (hw, END, 0.02), (-hw, END, 0.02)], None)
-    y = first_deep()
-    for side in (-1, 1):
-        r.box(side * rail - 0.3, side * rail + 0.3, y - 0.3, END, 0.02, height, None)
-    r.box(-rail - 0.3, rail + 0.3, END - WALL - 0.3, END, 0.02, height, None)
-    bmesh.ops.remove_doubles(r.bm, verts=r.bm.verts, dist=0.001)
+    r.face([(-hw, -END, z), (hw, -END, z), (hw, far, z), (-hw, far, z)], None)
     mesh = bpy.data.meshes.new('TRP_LOD')
     r.bm.to_mesh(mesh)
     r.bm.free()
@@ -396,20 +598,39 @@ def build(name):
         build_railing(r, mats, y, END - WALL, side * rail, along_x=False)
     build_railing(r, mats, -rail, rail, END - WALL / 2, along_x=True)
     build_pillars(r, mats, (-rail, rail), [v for v in (-16.0, -8.0, 0.0, 8.0, 16.0) if v > y] + [END - WALL / 2])
-    build_details(r, style, mats)
-    build_lamps(r, style, mats)
+    plate = build_details(r, style, mats)
+    build_guardrails(r, style, mats)
+    lamps = build_lamps(r, style, mats)
     r.to_object('TRP_' + name, scene)
     build_ground(style, scene)
+    build_plate_text(style, scene, mats, *plate['text'])
+    build_night_lights(scene, [('SPOT', 100.0, 70.0, p, t) for p, t in plate['lights']]
+                       + [('SPOT', power, 140.0, p, t) for power, p, t in lamps])
 
     import BAT4Blender.World as b4b_world
     b4b_world.setup_world(bpy.context)
     build_lod(style, scene)
     scene.b4b.group_id = '%08x' % style['gid']
+    scene.b4b.hd = 'HD'     # zoom 5 at double resolution
     return scene
 
 
-def render(name, out_dir):
-    """Renders all zooms and rotations, as BAT4Blender's Render button, into out_dir."""
+def night_world(dark=False):
+    """Dark blue sky for the Maxis night render, and an almost black one for
+    Dark Nite. BAT4Blender only switches the Day and Night collections, not
+    the sky."""
+    name = 'TRP_DarkNight' if dark else 'TRP_Night'
+    world = bpy.data.worlds.get(name) or bpy.data.worlds.new(name)
+    world.use_nodes = True
+    background = next(n for n in world.node_tree.nodes if n.type == 'BACKGROUND')
+    background.inputs['Color'].default_value = (0.004, 0.006, 0.014, 1) if dark else (0.02, 0.03, 0.07, 1)
+    background.inputs['Strength'].default_value = 1.0
+    return world
+
+
+def render(name, out_dir, modes=('DAY', 'MAXIS_NIGHT', 'DARK_NIGHT')):
+    """Renders all zooms and rotations in each BAT4Blender night mode of
+    modes, as its Render button does, into out_dir. Day writes the LODs."""
     import BAT4Blender.Renderer as renderer
     from BAT4Blender.Enums import Rotation, Zoom
     from BAT4Blender.Rig import Rig
@@ -419,17 +640,34 @@ def render(name, out_dir):
     supersampling = renderer.SuperSampling(enabled=True, magick_exe=MAGICK,
                                            downsampling_filter=scene.b4b.downsampling_filter)
     gid = scene.b4b.group_id
+    hd = scene.b4b.hd == 'HD'
+    day = scene.world
     files = []
-    for z in Zoom:
-        for v in Rotation:
-            Rig.setup(v, z, hd=False)
-            args = renderer.Renderer.render_pre(z, v, gid, 'TramRamp_' + name, hd=False, supersampling=supersampling)
-            bpy.ops.render.render(write_still=True)
-            files += list(renderer.Renderer.render_post(z, v, gid, *args))
+    try:
+        passes = {'DAY': (day, 96), 'MAXIS_NIGHT': (night_world(), 128),
+                  'DARK_NIGHT': (night_world(dark=True), 128)}
+        for mode in modes:
+            world, samples = passes[mode]
+            scene.b4b.night = mode
+            scene.world = world
+            scene.cycles.samples = samples
+            for z in Zoom:
+                for v in Rotation:
+                    Rig.setup(v, z, hd=hd)
+                    args = renderer.Renderer.render_pre(z, v, gid, 'TramRamp_' + name, hd=hd,
+                                                        supersampling=supersampling)
+                    bpy.ops.render.render(write_still=True)
+                    files += list(renderer.Renderer.render_post(z, v, gid, *args))
+    finally:
+        scene.b4b.night = 'DAY'
+        scene.world = day
+        scene.cycles.samples = 96
     return files
 
 
 if __name__ == '__main__':
+    # -- <style> [DAY MAXIS_NIGHT DARK_NIGHT]
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['tia']
     build(argv[0])
-    print('\n'.join(render(argv[0], os.path.join(HERE, 'bat', argv[0]))))
+    modes = argv[1:] or ('DAY', 'MAXIS_NIGHT', 'DARK_NIGHT')
+    print('\n'.join(render(argv[0], os.path.join(HERE, 'bat', argv[0]), modes)))
