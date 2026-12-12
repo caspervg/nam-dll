@@ -22,8 +22,7 @@ namespace TunnelPortal::TrafficSimTunnels
 	uint16_t PackedCellKey(uint32_t x, uint32_t z);
 
 	// Tells the simulator two tunnel occupants were (re)linked and re-solves
-	// connectivity over their cells. Temporarily injects a connection record so
-	// the re-solve sees the pair even before the registry is rebuilt.
+	// connectivity over their cells.
 	void NotifyLinkedTunnels(
 		const Endpoint& first,
 		const Endpoint& second,

@@ -12,9 +12,6 @@ namespace TunnelPortal::Raw
 {
 	// --- cSC4TrafficSimulator tunnel registry -------------------------------
 	//
-	// The simulator tracks tunnels twice: a hash map keyed by portal cell, and a
-	// doubly linked list. The two use different payload layouts.
-
 	// Hash map entry. key packs the portal cell as (x << 8) | z; value[0] packs
 	// the peer cell in its low half and a connection mask in its high half:
 	//   value[0] bits  0..7  peer x
@@ -38,21 +35,8 @@ namespace TunnelPortal::Raw
 		uint32_t size;
 	};
 
-	// Linked list entry. Same payload size as TunnelMapNode but packed
-	// differently: both cells sit in the first four bytes and the connection
-	// mask at byte 12.
-	//   value bytes  0..3  from x, from z, to x, to z
-	//   value bytes 12..13 connection mask
-	struct TunnelListNode
-	{
-		TunnelListNode* next;
-		TunnelListNode* previous;
-		uint32_t value[11];
-	};
-
 	static_assert(sizeof(TunnelMapNode) == 0x34);
 	static_assert(sizeof(TunnelMap) == 0x14);
-	static_assert(offsetof(TunnelListNode, value) == 0x08);
 
 	// Traversal caps. The registry is reached through raw pointers, so a
 	// corrupt or unexpected layout must not turn into an endless walk.

@@ -253,7 +253,6 @@ namespace TunnelPortal::Game
 
 		// cSC4TrafficSimulator
 		constexpr size_t kTrafficSimTunnelMap = 0xc8;     // Raw::TunnelMap
-		constexpr size_t kTrafficSimTunnelList = 0x104;   // Raw::TunnelListNode* sentinel
 
 		// cSC4PathInfo
 		constexpr size_t kPathInfoPathMap = 0x1c;         // Raw::PathMap
