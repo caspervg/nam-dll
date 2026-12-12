@@ -141,6 +141,9 @@ if(NOT DEFINED ENV{CI})
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "${NAM_ROOT}/resources/tunnel-portal-styles/NAM_TunnelPortalStyleFlup.dat"
             "${NAM_PLUGIN_DIR}/NAM_TunnelPortalStyleFlup.dat"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${NAM_ROOT}/resources/tunnel-portal-styles/NAM_TunnelPortalStyleTramAvenue.dat"
+            "${NAM_PLUGIN_DIR}/NAM_TunnelPortalStyleTramAvenue.dat"
         COMMENT "Deploying NAM.dll to ${NAM_PLUGIN_DIR}"
     )
 endif()

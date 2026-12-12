@@ -1,0 +1,137 @@
+"""Generates NAM_TunnelPortalStyleTramAvenue.dat: a two-tile Avenue portal
+style with a tram track in the median (docs/tunnel-portal-styles.md).
+
+    python -I tools/tram-avenue-portal-gen/generate.py [output.dat]
+
+Inputs, written by build_model.py in Blender: model.json (the left half) and
+atlas.png (its baked texture). The right half is the left half mirrored in z.
+The DBPF, S3D, FSH and exemplar writers come from
+tools/diagonal-portal-gen/generate.py.
+
+Frame at rotation 0, as the Avenue portals in NAM_TunnelPortalStyleExamples.dat:
+the mouth faces east and the tunnel runs west. Left is the north tile, Right
+is the south tile. Cars and trams drive on the right.
+"""
+
+import importlib.util
+import json
+import os
+import struct
+import sys
+
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+_spec = importlib.util.spec_from_file_location(
+    'diagonal_portal_gen', os.path.join(HERE, '..', 'diagonal-portal-gen', 'generate.py'))
+base = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(base)
+
+# --- IDs -------------------------------------------------------------------
+
+STYLE = 0x4A7E1000
+LEFT = 0x4A7E1100
+RIGHT = 0x4A7E1200
+TEXTURE = 0x4A7E1A00
+
+G_STYLES = 0x4A7B6E40
+G_AVENUE_PIECES = 0xCB730FAC
+NETWORK_AVENUE = 6
+
+# Top of the model at the hill side. build_model.py has the same value.
+MOUTH_HEIGHT = 8.4
+
+# Left half, in SC4PATHS coordinates (x east, y north): comment, type, class,
+# entry side, exit side, points. Sides: 0 west, 2 east. The tram track is 2 m
+# from the median edge, as in NAM piece 0x58400000.
+LEFT_PATHS = [
+    ('Car_b', 1, 2, 2, 0, [(8.0, 3.2), (0.0, 3.2), (-8.0, 3.2)]),
+    ('Car_a', 1, 1, 2, 0, [(8.0, -1.2), (0.0, -1.2), (-8.0, -1.2)]),
+    ('Eltrain', 6, 0, 2, 0, [(8.0, -6.0), (-8.0, -6.0)]),
+    ('RailUDI', 3, 0, 2, 0, [(8.0, -6.0), (-8.0, -6.0)]),
+]
+
+
+def mirrored_paths(paths):
+    """The right half carries the traffic that comes out of the tunnel."""
+    return [(name, kind, cls, exit_, entry, [(0.0 - x, 0.0 - y) for x, y in points])
+            for name, kind, cls, entry, exit_, points in paths]
+
+
+def sc4paths(paths):
+    lines = ['SC4PATHS', '1.2', str(len(paths)), '0', '1']
+    for name, kind, cls, entry, exit_, points in paths:
+        lines += ['-- %s_%d_%d' % (name, entry, exit_), str(kind), str(cls), str(entry), str(exit_), '0',
+                  str(len(points))]
+        lines += ['%s,%s,0.0' % (float(x), float(y)) for x, y in points]
+    return ('\r\n'.join(lines) + '\r\n').encode('ascii')
+
+
+def load_mesh(mirror, rotation):
+    """One model of the RKT1 family. The game does not turn these models, so
+    each view rotation has its own, turned a quarter turn per step."""
+    with open(os.path.join(HERE, 'model.json')) as f:
+        model = json.load(f)
+    mesh = base.Mesh(TEXTURE)
+    for x, y, z, u, v in model['vertices']:
+        if mirror:
+            z = -z
+        for _ in range(rotation):
+            x, z = -z, x
+        # model.json is (x, up, south, u, v). Mesh wants (east, north, up, u, v).
+        mesh.vertices.append((x, 0.0 - z, y, u, v))
+    mesh.indices = model['indices']
+    return mesh
+
+
+def portal_exemplar(name, instance):
+    """As the native Avenue portal exemplar. A single RKT0 model did not draw in game."""
+    props = [
+        base.prop_uint32(0x00000010, [0x0000000B]),
+        base.prop_string(0x00000020, name),
+        base.prop_uint32(0x27812821, [base.T_S3D, base.G_MODELS, instance]),   # ResourceKeyType1
+        base.prop_float_multi(0x4835C6A5, [-8.0, 8.0, -8.0, 8.0, 0.0, MOUTH_HEIGHT]),  # BoundingBox
+        base.prop_uint32(0x6A845768, [1]),                                    # ModelIsPrelit
+    ]
+    return b'EQZB1###' + struct.pack('<IIII', 0, 0, 0, len(props)) + b''.join(props)
+
+
+def style_exemplar():
+    props = [
+        base.prop_string(0x00000020, 'Tram in Avenue'),
+        base.prop_uint32(0x4A7B6E41, [2]),                # Schema Version
+        base.prop_uint32(0x4A7B6E42, [NETWORK_AVENUE]),
+        base.prop_uint32(0x4A7B6E43, [2]),                # Portal Tile Count
+        base.prop_uint32(0x4A7B6E44, [LEFT]),
+        base.prop_uint32(0x4A7B6E45, [RIGHT]),
+        struct.pack('<IHHBf', 0x4A7B6E48, 0x0900, 0x0000, 0, MOUTH_HEIGHT),
+    ]
+    return b'EQZB1###' + struct.pack('<IIII', 0, 0, 0, len(props)) + b''.join(props)
+
+
+def main():
+    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
+        HERE, '..', '..', 'resources', 'tunnel-portal-styles', 'NAM_TunnelPortalStyleTramAvenue.dat')
+
+    entries = [((base.T_EXEMPLAR, G_STYLES, STYLE), style_exemplar())]
+    halves = [
+        (LEFT, 'Tram in Avenue Tunnel Portal Left', False, LEFT_PATHS),
+        (RIGHT, 'Tram in Avenue Tunnel Portal Right', True, mirrored_paths(LEFT_PATHS)),
+    ]
+    for instance, name, mirror, paths in halves:
+        entries.append(((base.T_EXEMPLAR, G_AVENUE_PIECES, instance), portal_exemplar(name, instance)))
+        for rotation in range(4):
+            model = base.s3d([load_mesh(mirror, rotation)], 'tramaveportal%X' % (instance >> 8 & 0xF))
+            for zoom in range(5):
+                entries.append(((base.T_S3D, base.G_MODELS, instance + zoom * 0x100 + rotation * 0x10), model))
+        entries.append(((base.T_PATH, base.G_PATHS_3D, instance), sc4paths(paths)))
+    atlas = Image.open(os.path.join(HERE, 'atlas.png'))
+    entries.append(((base.T_FSH, base.G_TEXTURES, TEXTURE), base.fsh(atlas)))
+
+    with open(out, 'wb') as f:
+        f.write(base.dbpf(entries))
+    print('wrote %s (%d entries)' % (os.path.normpath(out), len(entries)))
+
+
+if __name__ == '__main__':
+    main()

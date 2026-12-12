@@ -163,3 +163,27 @@ game, only `SetQuadDraw` (`0x0061b490`) writes it, and only
 A portal copy needs Exemplar Type `6` and a BoundingBox of -8..8, like the
 native Road portal. The NAM tiles have type `0x0B` and no BoundingBox. A
 portal copy without these values did not carry traffic in a game test.
+
+## Tram in Avenue style
+
+`resources/tunnel-portal-styles/NAM_TunnelPortalStyleTramAvenue.dat` holds one
+two-tile Avenue style with schema 2: `Tram in Avenue`
+(`6534284A-4A7B6E40-4A7E1000`). `tools/tram-avenue-portal-gen` builds it.
+
+- Halves: `0x4A7E1100` (Left) and `0x4A7E1200` (Right), in the Avenue group
+  `0xCB730FAC`. Each has an RKT1 family of 20 models (`+0x100` per zoom, `+0x10` per
+  rotation) with the same geometry, turned a quarter turn per rotation. All
+  use texture `7AB50E44-1ABE787D-4A7E1A00`. Right is Left mirrored. With one
+  RKT0 model the portals were placed and stitched, but nothing was drawn.
+- Frame at rotation 0, as the Avenue portals `0x4A710000` and `0x4A720000` of
+  the example pack: the mouth faces east, Left is the north tile, the median
+  is between the tiles.
+- Paths per half: car classes 1 and 2 at 1.2 m and 3.2 m from the tile centre,
+  and path types 6 and 3 for the tram at 6.0 m on the median side. Left goes
+  into the tunnel (side 2 to 0), Right comes out. There are no sim paths.
+- Cars and trams use the same tunnel. The game loads and stitches the paths
+  per path type.
+- Mouth Height `8.4`, the height of the model at the hill side.
+- It is a hillside portal. A ramp into level ground needs approach tiles,
+  which the DLL accepts only for one-tile styles.
+- Not made: a left-hand drive variant, a selector icon, night textures.
