@@ -86,9 +86,18 @@ ignored and logged. An omitted icon is valid; the selector uses the style
 name as its button caption.
 
 Icons use the native SC4 toggle-button bitmap layout: four equal-width
-horizontal frames for the normal, pressed, selected, and disabled states.
-Each frame should be 89x58 pixels, producing a 356x58 PNG. Frames may be
-identical when a style does not need state-specific artwork.
+horizontal frames, each 89x58 pixels, so one 356x58 PNG. The native bridge
+buttons (`856DDBAC-6A386D26-*` in `SimCity_1.dat`) give the order: disabled
+(grey), normal (dark blue border), pressed (picture 1 px lower and to the
+right, 2 px white border) and highlighted (1 px white border).
+
+`tools/tunnel-style-icons/make_icons.py` makes the icons of all styles in
+this folder in that layout. The picture is a render of the style's models
+with the game camera, and a band at the bottom gives the name, because a
+style with an icon shows no caption. The border, the corners and the shadow
+come from the native bridge buttons. The generators of the FLUP and tram
+DATs pack their icons. `make_icons.py --pack` puts the icons into the three
+DATs that have no generator in this repo (Examples, RivitExtra, Rivit45).
 
 ## Proof-of-concept styles
 
@@ -121,9 +130,14 @@ placement/orientation validation noted above.
 
 ## FLUP styles
 
-`resources/tunnel-portal-styles/NAM_TunnelPortalStyleFlup.dat` holds two
-one-tile styles with schema 2: one for Road and one for Street. Both need the
-NAM for models, paths and T21s.
+`resources/tunnel-portal-styles/NAM_TunnelPortalStyleFlup.dat` holds four
+one-tile styles with schema 2, for Road, Street, One-Way Road and RHW. All
+need the NAM for models, paths and T21s. `tools/flup-style-gen/generate.py`
+builds the DAT.
+
+The NAM has four FLUP portal pieces: the FLEX URoad (`0x5620`), UOneWayRoad
+(`0x5621`) and URHW (`0x5600`) portals, and "Street tunnel into FLUPs"
+(`0x7A07`). Each has a style.
 
 `FLUP Road Ramp` (`6534284A-4A7B6E40-4A7B7021`) is the FLEX URoad ramp
 (RUL0 `0x5620`). Its tiles go from 0 m to -3, -7 and -10 m.
@@ -165,6 +179,33 @@ A portal copy needs Exemplar Type `6` and a BoundingBox of -8..8, like the
 native Road portal. The NAM tiles have type `0x0B` and no BoundingBox. A
 portal copy without these values did not carry traffic in a game test.
 
+`FLUP One-Way Road Ramp` (`6534284A-4A7B6E40-4A7B7022`) is the FLEX
+UOneWayRoad ramp (RUL0 `0x5621`, tiles `0x53E71000`, `0x53E71010`,
+`0x53E71020`).
+
+- The NAM paths of these tiles go into the tunnel only (side 3 to 1). The
+  native OWR portal `0x0C950000` has paths in both directions, and the OWR
+  tiles next to it decide which one is used. So one portal fits both ends of
+  a tunnel and both drag directions.
+- The style uses copies with paths in both directions: portal `0x4A7B7031`
+  (Exemplar Type 6), approaches `0x4A7B7032` and `0x4A7B7033`, all in the OWR
+  group `0xCBE084CB` with the NAM models. On the way out, the lanes are
+  mirrored, so that class 1 stays the right-hand lane.
+- The T21 `89AC5643-4A7B7032` is a copy of the NAM T21 of `0x53E71010`. It
+  places the NAM ramp prop `0x69E3B59C` on the first approach.
+
+`FLUP RHW Ramp` (`6534284A-4A7B6E40-4A7B7023`) is the URHW ramp (RUL0
+`0x5600`, tiles `0x53E63700`, `0x53E63710`, `0x53E63720`, `0x53E63730`).
+
+- Network: Dirt Road (`11`). RHW-2 is a two-way Dirt Road, and the NAM paths
+  go both ways. The style uses the three NAM approach pieces and their T21.
+- Portal: `6534284A-6BE08658-4A7B7034`, a copy of `0x53E63700` with Exemplar
+  Type 6, and a copy of its path.
+- The game has no Dirt Road portal piece: `SimCity_1.dat` has no exemplar in
+  the Dirt Road group `0x6BE08658`, although the Dirt Road placement
+  exemplar names the Road portal `0x0AD00000`. Not tested: whether the tool
+  and the game accept a Dirt Road tunnel.
+
 ## Tram in Avenue style
 
 `resources/tunnel-portal-styles/NAM_TunnelPortalStyleTramAvenue.dat` holds one
@@ -185,6 +226,46 @@ two-tile Avenue style with schema 2: `Tram in Avenue`
 - Cars and trams use the same tunnel. The game loads and stitches the paths
   per path type.
 - Mouth Height `8.4`, the height of the model at the hill side.
-- It is a hillside portal. A ramp into level ground needs approach tiles,
-  which the DLL accepts only for one-tile styles.
-- Not made: a left-hand drive variant, a selector icon, night textures.
+- It is a hillside portal. For level ground, see the ramp styles below.
+- Not made: a left-hand drive variant, night textures.
+
+## Tram ramp styles
+
+`tools/tram-avenue-portal-gen/generate_ramp.py` builds three ramp styles
+with schema 2, after the NAM FLUP Road ramp. The ramp goes down from 0 m to
+-10 m over the portal tile and two approach tiles (`ramp_profile.py`).
+Mouth Height is `0`.
+
+| Style | Network, tiles | IDs | DAT |
+| --- | --- | --- | --- |
+| `Tram in Avenue Ramp` | Avenue, 2 | `0x4A7E2000`-`0x4A7E3FFF` | `NAM_TunnelPortalStyleTramAvenueRamp.dat` |
+| `Tram in Road Ramp` | Road, 1 | `0x4A7E4000`-`0x4A7E5FFF` | `NAM_TunnelPortalStyleTramRoadRamp.dat` |
+| `Wide Tram in Road Ramp` | Avenue, 2 | `0x4A7E8000`-`0x4A7E9FFF` | `NAM_TunnelPortalStyleWideTramRoadRamp.dat` |
+
+Each style also has a `_DarkNite.dat` with the night slices for Dark Nite.
+
+- IDs from the first ID of the block: style `+0x000`, prop `+0x001`, portal
+  tiles `+0x100` (Left) and `+0x200` (Right), the approach pieces `+0x10`
+  and `+0x20` after their portal tile, BAT group `+0xA00`, T21 lot object
+  `+0xE01`, transparent quad `+0xF00` to `+0x1330`.
+- The portal and approach tiles draw a transparent quad. One prop draws the
+  whole ramp: 2 x 3 tiles, or 1 x 3 for Tram in Road. A T21 on the first
+  approach piece of portal tile 0 places it.
+- The approach pieces are in the network group and in `0xA8434037`, as for
+  tiles with two networks. The cells keep Light Rail: trams need it.
+- Tram in Road uses the Road frame: the tunnel runs north at rotation 0, as
+  the native Road portal. The portal copy has Exemplar Type 6, as the FLUP
+  Road copy. Paths as NAM `0x58480000`: trams at 2.0 m and cars at 5.5 m
+  from the centre line, both ways.
+- Wide Tram in Road is the network of nam-mbcw-extension: two Streets with
+  Light Rail (`0x5C570000`, `0x5C570100`). The tool sees a Street as a
+  one-tile network, and each half carries one direction, so a Street style
+  cannot work. The style is an Avenue style instead. The portal and approach
+  cells must be Avenue with Light Rail when the tool runs, such as three rows
+  of NAM Tram in Avenue straights (`0xB420`) after the last Wide Tram in Road
+  row. Its paths have the Wide Tram in Road offsets (tram 2.0 m, car 5.5 m
+  from the centre line, path class 0), so they meet its straights.
+- Under the BAT4Blender sky, a neutral grey floor rendered magenta, and the
+  road of the ramp looked pink next to the network tiles. The day pass of
+  `build_ramp.py` uses the Standard view with a white balance
+  (`DAY_WHITE_POINT`). The night passes keep AgX.
