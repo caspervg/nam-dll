@@ -82,4 +82,14 @@ namespace TunnelPortal::Geometry
 		const cSC4NetworkCellInfo* cellInfo,
 		cISC4NetworkOccupant::eNetworkType networkType,
 		uint8_t& directionOut);
+
+	// For a straight tile with road on both sides: the road direction that
+	// points from this endpoint toward the other one. Returns false and leaves
+	// directionOut untouched when the tile is not straight, or when the other
+	// endpoint is exactly beside it.
+	bool TryInferTunnelPieceDirectionAlongRoad(
+		const cSC4NetworkCellInfo* cellInfo,
+		const Endpoint& from,
+		const Endpoint& to,
+		uint8_t& directionOut);
 }

@@ -127,4 +127,39 @@ namespace TunnelPortal::Geometry
 
 		return false;
 	}
+
+	bool TryInferTunnelPieceDirectionAlongRoad(
+		const cSC4NetworkCellInfo* cellInfo,
+		const Endpoint& from,
+		const Endpoint& to,
+		uint8_t& directionOut)
+	{
+		if (!cellInfo)
+		{
+			return false;
+		}
+
+		const uint32_t edgeFlags = cellInfo->edgesPerNetwork[static_cast<uint32_t>(from.networkType)];
+		for (uint8_t direction = 0; direction < 2; ++direction)
+		{
+			const uint32_t axisEdges = kSurfaceApproachEdge[direction] | kSurfaceApproachEdge[direction + 2];
+			const uint32_t crossEdges = kSurfaceApproachEdge[direction ^ 1] | kSurfaceApproachEdge[direction ^ 3];
+			if ((edgeFlags & axisEdges) != axisEdges || (edgeFlags & crossEdges) != 0)
+			{
+				continue;
+			}
+
+			// Direction 0 is north (z goes down), direction 1 is east (x goes up).
+			const int32_t delta = direction == 0
+				? static_cast<int32_t>(from.z) - static_cast<int32_t>(to.z)
+				: static_cast<int32_t>(to.x) - static_cast<int32_t>(from.x);
+			if (delta == 0)
+			{
+				return false;
+			}
+			directionOut = delta > 0 ? direction : static_cast<uint8_t>(direction + 2);
+			return true;
+		}
+		return false;
+	}
 }

@@ -161,14 +161,22 @@ namespace TunnelPortal::PortalPlacer
 
 			{
 				PieceInserter::PlacementStateScope placementState(tool);
-				Geometry::TryInferTunnelPieceDirectionFromSurfaceApproach(
+				// A portal follows its road. On a road end the open side gives the
+				// direction. On a straight tile it is the side toward the other portal.
+				if (!Geometry::TryInferTunnelPieceDirectionFromSurfaceApproach(
 					firstCell,
 					first.networkType,
-					firstDirection);
-				Geometry::TryInferTunnelPieceDirectionFromSurfaceApproach(
+					firstDirection))
+				{
+					Geometry::TryInferTunnelPieceDirectionAlongRoad(firstCell, first, second, firstDirection);
+				}
+				if (!Geometry::TryInferTunnelPieceDirectionFromSurfaceApproach(
 					secondCell,
 					second.networkType,
-					secondDirection);
+					secondDirection))
+				{
+					Geometry::TryInferTunnelPieceDirectionAlongRoad(secondCell, second, first, secondDirection);
+				}
 
 				const size_t firstPortalCellCount = Footprint::BuildCellList(
 					tool,
